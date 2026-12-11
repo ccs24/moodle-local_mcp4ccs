@@ -1,0 +1,150 @@
+# Specyfikacja: `local_mcp4ccs` (wersja 2)
+ 
+Plugin Moodle dla CCS Poland (ccs24.com). Dokument dla Claude Code: buduj etapami (sekcja 8), po każdym etapie uruchom testy i zatrzymaj się na review.
+ 
+**Zmiana względem wersji 1:** interaktywna transkrypcja pod wideo nie jest częścią tego pluginu. Robimy ją w `mod_supervideo` (osobna specyfikacja: `SPEC-supervideo-vimeo-transcript.md`). Ten plugin tylko **czyta** transkrypcje z supervideo dla AI. Dzięki temu transkrypcja pod wideo działa niezależnie od tego, czy `local_mcp4ccs` jest zainstalowany.
+ 
+## 1. Cel
+ 
+1. **Odczyt treści kursu przez AI uczestnika**: narzędzia MCP tylko do odczytu, rozszerzające `local_mcp` (EduardoKrausME), dzięki którym Claude/ChatGPT uczestnika może używać materiałów kursu jako kontekstu.
+2. **Polityka dostępu**: uczestnik podłączony przez `local_mcp` może tylko czytać materiały — bez żadnych operacji zapisu.
+ 
+Plugin nie zmienia niczego w interfejsie Moodle widocznym dla uczestnika. Nie ma własnych stron dla studentów, tylko ustawienia i diagnostykę dla admina.
+ 
+## 2. Środowisko i zależności
+ 
+- **Moodle 5.3** (produkcja). `$plugin->requires` ustaw na numer wersji Moodle 5.3 — sprawdź go w `version.php` instancji deweloperskiej, nie zgaduj.
+- PHP: zgodnie z wymaganiami Moodle 5.3.
+- `$plugin->dependencies = ['local_mcp' => 2026121000];` (v1.4.17 lub nowsza).
+- Integracje opcjonalne, bez twardej zależności (sprawdzaj obecność przez `core_component::get_component_directory()` / `class_exists()`): `mod_supervideo`, `mod_h5pactivity`, `mod_data`, `mod_glossary`, `mod_wiki`, `mod_lessonvideo`, `local_video_bridge`.
+- Komponent: `local_mcp4ccs`, katalog `local/mcp4ccs`, repo `moodle-local_mcp4ccs`. Licencja GPL v3 or later.
+- Języki: `lang/en` (wymagany) i `lang/pl`.
+- Standardy: `phpcs --standard=moodle`, PHPUnit, Privacy API, PSR-4 / frankenstyle, `get_string()` dla wszystkich tekstów. Jeśli dostępny, użyj pluginu Claude Code `SaadRahman01/claude-moodle-dev`.
+ 
+## 3. Uprawnienia (`db/access.php`)
+ 
+| Capability | Kontekst | Domyślnie | Opis |
+|---|---|---|---|
+| `local/mcp4ccs:readcontent` | module | student, teacher, editingteacher, manager | odczyt treści aktywności przez narzędzia MCP; „Zabroń” w aktywności wyklucza ją z MCP |
+| `local/mcp4ccs:fullmcp` | system | manager | użytkownik z tym uprawnieniem nie podlega ograniczeniom polityki dostępu (sekcja 5) |
+ 
+## 4. Narzędzia MCP (tylko odczyt)
+ 
+Rejestracja przez `classes/mcp/provider.php` implementujący `\local_mcp\extension\read_provider_interface` (`get_read_tools()`). `local_mcp` wykrywa go automatycznie. Każde narzędzie implementuje `\local_mcp\read\tool_interface`: `get_name`, `get_title`, `get_description`, `get_input_schema`, `get_required_capability`, `resolve_context`, `execute(array $arguments, authenticated_identity $identity)`. Wzorzec: `local/mcp/tool/page/classes/read/get_content.php`.
+ 
+Wspólne zasady:
+- `get_required_capability()` zwraca `local/mcp4ccs:readcontent`, `resolve_context()` zwraca kontekst modułu (dla narzędzi kursowych — kontekst kursu i sprawdzenie per moduł w `execute()`).
+- W `execute()` dodatkowo: `get_fast_modinfo($courseid, $userid)->get_cm($cmid)->uservisible` oraz capability `view` danego modułu (np. `mod/page:view`, `mod/resource:view`, `mod/supervideo:view`).
+- Treści pisane przez innych użytkowników (Database, Glossary, Wiki) zwracaj przez `\local_mcp\security\untrusted_content::text()` i bez imion/nazwisk autorów.
+- Każda odpowiedź zawiera `cmid`, `name`, `url` aktywności.
+- Długie treści stronicowane: parametry `offset` / `limit`, odpowiedź z `next_offset` i `total`. Domyślny limit ok. 20 000 znaków.
+- Nazwy narzędzi z prefiksem `mcp4ccs_`.
+- Opisy narzędzi (`get_description`) piszemy tak, żeby model wiedział, kiedy ich użyć (np. „Use to read the transcript of a recorded session…”).
+ 
+| Narzędzie | Wejście | Zwraca |
+|---|---|---|
+| `mcp4ccs_course_outline` | `courseid` | Widok kursu dla uczestnika: sekcje (nazwa, podsumowanie), aktywności (nazwa, typ, `cmid`, intro jako tekst), treść etykiet, z respektowaniem widoczności i ograniczeń dostępu. Przy aktywnościach z dostępną treścią podpowiedź, którym narzędziem ją przeczytać |
+| `mcp4ccs_file_list` | `courseid` lub `cmid` | Pliki z: `mod_resource`, `mod_folder`, plików osadzonych w Page/Book/etykietach (obszary `content`, `intro`, `chapter`), załączników opisu zadań (`mod_assign`, obszar `introattachment`). Dla każdego: `fileid` (nieprzezroczysty, podpisany), nazwa, mimetype, rozmiar, `cmid`, czy tekst jest dostępny |
+| `mcp4ccs_file_read` | `fileid`, `offset`, `limit` | Tekst z pliku ze stronicowaniem i znacznikami stron/slajdów |
+| `mcp4ccs_h5p_read` | `cmid` lub (`cmid` Page/Book + indeks osadzenia) | Typ biblioteki (np. `H5P.CoursePresentation`) i teksty z `content.json` |
+| `mcp4ccs_data_list` / `mcp4ccs_data_read` | `cmid`, `search`, `offset`, `limit` / `cmid`, `recordid` | Wpisy Database jako pary pole → wartość |
+| `mcp4ccs_glossary_read` | `cmid`, `search`, `offset`, `limit` | Zatwierdzone wpisy słownika: pojęcie, aliasy, definicja |
+| `mcp4ccs_wiki_list` / `mcp4ccs_wiki_read` | `cmid` / `cmid`, `pageid` | Strony wiki z respektowaniem trybu grupowego i indywidualnego |
+| `mcp4ccs_recording_read` | `cmid`, `track` (opcjonalnie), `offset`, `limit` | Tytuł, intro, znaczniki (jeśli są) i transkrypcja nagrania jako `[mm:ss] tekst` |
+ 
+### 4.1 Pliki — wyciąganie tekstu
+ 
+- Klasa `\local_mcp4ccs\extract\manager` ze strategiami:
+  - PDF: `pdftotext -layout` (poppler-utils; ścieżka w ustawieniach, sprawdzana w diagnostyce). Podział na strony po `\f`.
+  - DOCX / PPTX / XLSX / ODT / ODP: `ZipArchive` + parsowanie XML (PPTX: tekst per slajd, z notatkami).
+  - TXT, MD, HTML, CSV, VTT: bezpośrednio (HTML przez `html_to_text`).
+  - Pozostałe typy i PDF bez warstwy tekstowej: status `no_text` / `needs_ocr`, bez treści. OCR poza zakresem.
+- Cache: tabela `local_mcp4ccs_extract` (`contenthash` unique, `mimetype`, `status`, `pages`, `text` longtext, `timeextracted`). Ekstrakcja leniwa przy pierwszym odczycie + zadanie zaplanowane `\local_mcp4ccs\task\extract_pending` dla nowych plików.
+- Limity w ustawieniach: maks. rozmiar pliku do ekstrakcji (domyślnie 50 MB), timeout procesu (30 s).
+- `fileid`: zakodowane `(contextid, component, filearea, itemid, filepath, filename)` z HMAC, żeby nie dało się zgadywać plików. Przy odczycie ponowne sprawdzenie uprawnień do modułu.
+- Uruchamianie `pdftotext` przez `\core\process` / `proc_open` z tablicą argumentów (bez interpolacji powłoki), na kopii pliku w katalogu tymczasowym Moodle.
+ 
+### 4.2 H5P
+ 
+- Źródło 1: paczka `.h5p` z obszaru plików `mod_h5pactivity` / `package` → `ZipArchive` → `content/content.json` i `h5p.json` (biblioteka główna).
+- Źródło 2: tabela core `h5p` (`jsoncontent`), jeśli rekord istnieje.
+- Dla treści z banku treści osadzonych w Page/Book: rozpoznaj osadzenia (`/h5p/embed.php?url=…`, pluginfile do `.h5p`) i rozwiąż je do plików.
+- Ekstrakcja: rekurencyjne przejście po JSON, zbieranie pól tekstowych, `strip_tags`, deduplikacja.
+- **Filtr odpowiedzi**: usuwaj pola ujawniające rozwiązania (`correct`, `isCorrect`, `correctAnswer`, `answers` z flagą poprawności, `tipsAndFeedback`, `feedback`, `chosenFeedback`, `notChosenFeedback`, znaczniki `*poprawna*` w H5P.MarkTheWords / Blanks / DragText). Dla użytkowników z `mod/h5pactivity:reviewattempts` filtr można wyłączyć parametrem `include_answers`.
+ 
+### 4.3 Database (`mod_data`)
+ 
+- Użyj istniejących zewnętrznych funkcji `mod_data` (`mod_data_get_entries`, `mod_data_search_entries`) albo ich wewnętrznych odpowiedników, żeby zachować logikę zatwierdzania, trybu grupowego i „wymaganych wpisów przed obejrzeniem cudzych”. Zweryfikuj ich sygnatury i zwracane struktury na 5.3.
+- Pola plikowe i obrazkowe: tylko nazwy plików (opcjonalnie `fileid` do `mcp4ccs_file_read`).
+ 
+### 4.4 Nagrania (`mcp4ccs_recording_read`)
+ 
+Adaptery w `classes/recording/`, wspólny interfejs `source_interface` (`supports(cm_info $cm): bool`, `read(cm_info $cm, int $userid, array $options): recording`). Kolejność:
+ 
+1. **`mod_supervideo`** (główne źródło):
+   - Ścieżki transkrypcji z tabeli `supervideo_caption` i obszaru plików `mod_supervideo` / `captions` (itemid = id ścieżki). Używaj API supervideo (`\mod_supervideo\caption\repository::all()` i pokrewnych), nie zapytań do tabel, jeśli API to umożliwia.
+   - Tylko ścieżki plikowe (`source = file`). Ścieżki z zewnętrznym URL: zwróć etykietę ze statusem `external_track`, bez pobierania (zgodnie z zasadą `local_mcp`, że serwer nie pobiera dowolnych zdalnych URL).
+   - Parsowanie VTT po stronie serwera: własny `\local_mcp4ccs\recording\vtt_parser` (bloki `NOTE`/`STYLE`/`REGION` pomijane, tagi usuwane, `<v Name>` → prefiks `Name: `).
+   - Wiele ścieżek (np. językowych): domyślnie ścieżka oznaczona jako domyślna lub pierwsza; parametr `track` wybiera inną; odpowiedź zawiera listę dostępnych ścieżek.
+   - Działa dla źródeł `upload`, `link` oraz `vimeo` (to ostatnie po wdrożeniu PR z `SPEC-supervideo-vimeo-transcript.md`). Jeśli w danej wersji supervideo `repository` odmawia ścieżek dla Vimeo — zwróć status `no_transcript` zamiast błędu.
+   - **Respektuj ustawienie `transcriptenabled` aktywności**: jeśli trener wyłączył transkrypcję, narzędzie zwraca tylko tytuł i intro ze statusem `transcript_disabled` (opcja w ustawieniach pluginu pozwala to zmienić).
+   - Znaczniki (markers) supervideo, jeśli aktywność je ma: lista `[mm:ss] etykieta` jako spis treści nagrania.
+2. **`local_video_bridge`** (dla `mod_videoprogress` i pokrewnych, jeśli zainstalowane): `caption\manager::get_tracks_for_media()`.
+3. **Brak transkrypcji** → tytuł i intro ze statusem `no_transcript`.
+ 
+Etap 2: adapter `mod_lessonvideo` (rozdziały z `lessonvideo_chapters` jako spis treści).
+ 
+## 5. Polityka dostępu dla uczestników
+ 
+- `lib.php`: `function local_mcp4ccs_mcp_access_policy(): \local_mcp\extension\access_policy_interface` zwracający `\local_mcp4ccs\mcp\access_policy` (ten sam mechanizm co `block_mcp`; interfejs ma metody `tool_visible(int $userid, string $tool, bool $write): bool` i `authorize_tool(int $userid, string $tool, bool $write, context $context, array $args): void`).
+- Użytkownik „ograniczony” = nie jest adminem, nie ma `local/mcp4ccs:fullmcp` w kontekście systemu i nie ma w żadnym kursie roli z `moodle/course:update`. Sprawdzenie keszuj w ramach żądania.
+- Dla ograniczonych:
+  - `tool_visible()`: widoczne tylko narzędzia `mcp4ccs_*` oraz biała lista z ustawień (domyślnie: `page_get_content`, `book_list_chapters`, `book_get_chapter`, `forum_list_discussions`, `forum_get_posts`, `get_user_courses`, `get_assignments`, `get_assignment`).
+  - Wszystkie narzędzia WRITE: niewidoczne, a `authorize_tool()` rzuca wyjątek odmowy.
+- Dla nieograniczonych polityka niczego nie zmienia (decydują uprawnienia Moodle i `local_mcp`).
+ 
+## 6. Ustawienia i diagnostyka
+ 
+`settings.php`:
+- Ścieżka `pdftotext`, maks. rozmiar pliku, timeout ekstrakcji.
+- Biała lista narzędzi `local_mcp` dla uczestników.
+- Czy udostępniać transkrypcję, gdy w supervideo wyłączono `transcriptenabled` (domyślnie: nie).
+ 
+Strona diagnostyczna (admin): dostępność `pdftotext`, wersja `local_mcp`, wykryte integracje (supervideo z informacją, czy obsługuje transkrypcje Vimeo), stan cache ekstrakcji, lista narzędzi widocznych dla przykładowego studenta.
+ 
+Privacy API: plugin nie przechowuje danych osobowych (cache ekstrakcji to treść plików) — `null_provider` z uzasadnieniem, chyba że w trakcie implementacji pojawią się dane użytkownika.
+ 
+## 7. Testy
+ 
+PHPUnit:
+- Każde narzędzie: brak dostępu bez `readcontent`, brak dostępu do ukrytej aktywności i aktywności z niespełnionym ograniczeniem, poprawne stronicowanie.
+- Ekstraktory (fixtures PDF/DOCX/PPTX w `tests/fixtures`), cache po `contenthash`, status `needs_ocr`.
+- Filtr odpowiedzi H5P (fixtures dla QuestionSet, MultiChoice, Blanks).
+- `vtt_parser` (w tym prawdziwy plik VTT z TurboScribe jako `tests/fixtures/turboscribe_sample.vtt`).
+- Adapter supervideo: ścieżka plikowa, zewnętrzna, `transcriptenabled = 0`, aktywność bez ścieżek; testy pomijane (`markTestSkipped`), gdy supervideo nie jest zainstalowany.
+- Polityka dostępu: student nie widzi i nie może wywołać `forum_reply_to_post`, `send_message`, `create_course`; trener widzi pełny zestaw zgodny z jego uprawnieniami.
+ 
+Test ręczny (checklista w `TESTING.md`): konto testowego studenta podłączone do Claude jako konektor `https://ccs24.com/local/mcp/server.php` na stagingu; pytania o treść kursu, plik PDF, H5P, nagranie.
+ 
+## 8. Etapy
+ 
+**M0 — weryfikacja (krótko)**: na stagingu 5.3 z `local_mcp` 1.4.17+ sprawdź, że minimalny provider z jednym narzędziem pojawia się w `tools/list` i respektuje uprawnienia. Notatka `docs/m0.md`.
+ 
+**M1**: `mcp4ccs_course_outline`, `mcp4ccs_file_list` / `mcp4ccs_file_read` z cache i zadaniem zaplanowanym, polityka dostępu (sekcja 5).
+ 
+**M2**: `mcp4ccs_recording_read` (adapter supervideo), `mcp4ccs_h5p_read`, `mcp4ccs_data_*`, `mcp4ccs_glossary_read`, `mcp4ccs_wiki_*`.
+ 
+**M3 — hardening**: ustawienia, diagnostyka, Privacy API, `phpcs` bez błędów, pełne testy.
+ 
+**M4 — etap 2**: adapter `mod_lessonvideo` i `local_video_bridge`, narzędzie dla `mod_lesson` (strony treści bez odpowiedzi).
+ 
+## 9. Poza zakresem
+ 
+Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop, treść pytań quizu, OCR skanów, automatyczna transkrypcja audio (robimy ją w TurboScribe), jakiekolwiek narzędzia zapisu MCP, zmiany w interfejsie dla uczestników.
+ 
+## 10. Otwarte kwestie do potwierdzenia z właścicielem
+ 
+1. Przykładowy plik VTT z TurboScribe (do testów parsera).
+2. Kto jest „ograniczonym użytkownikiem”: domyślna reguła z sekcji 5 czy lista ról.
+3. Czy udostępniać AI transkrypcje, które trener ukrył w aktywności (domyślnie nie).
+ 
