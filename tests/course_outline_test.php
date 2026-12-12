@@ -76,7 +76,7 @@ final class course_outline_test extends mcp_testcase {
         $DB->set_field(
             'course_sections',
             'summary',
-            '<p>Wprowadzenie do <b>SDP</b></p>',
+            '<p>Wprowadzenie do <b>procesu</b> SDP</p>',
             ['course' => $this->course->id, 'section' => 1]
         );
         rebuild_course_cache($this->course->id, true);
@@ -89,7 +89,7 @@ final class course_outline_test extends mcp_testcase {
         $this->assertSame((int)$this->course->id, $outline['courseid']);
         $this->assertSame(4, $outline['total']);
         $this->assertNull($outline['next_offset']);
-        $this->assertSame('Wprowadzenie do SDP', $outline['sections'][1]['summary']);
+        $this->assertSame('Wprowadzenie do procesu SDP', $outline['sections'][1]['summary']);
 
         $activities = $this->activities($outline);
         $this->assertSame((int)$page->cmid, $activities['Lekcja']['cmid']);

@@ -119,8 +119,12 @@ final class extract_manager_test extends advanced_testcase {
         $vtt = $this->fixture('turboscribe_sample.vtt');
         $this->assertSame(result::OK, $vtt->status);
         $this->assertStringStartsWith('WEBVTT', $vtt->text);
-        $html = (new manager())->get($this->file('a.html', '<h1>Tytuł</h1><p>Treść <script>x()</script></p>'));
+        $html = (new manager())->get($this->file(
+            'a.html',
+            '<h1>Tytuł</h1><p>Treść <strong>ważna</strong> <script>x()</script></p>'
+        ));
         $this->assertStringContainsString('Treść', $html->text);
+        $this->assertStringContainsString('Treść ważna', $html->text);
         $this->assertStringNotContainsString('<p>', $html->text);
         $cp1250 = (new manager())->get($this->file('stary.txt', \core_text::convert('Łódź', 'utf-8', 'windows-1250')));
         $this->assertSame('Łódź', $cp1250->text);

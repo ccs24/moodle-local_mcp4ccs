@@ -27,7 +27,14 @@ namespace local_mcp4ccs\mcp;
 use local_mcp\extension\read_provider_interface;
 use local_mcp4ccs\mcp\tool\course_outline;
 use local_mcp4ccs\mcp\tool\file_list;
+use local_mcp4ccs\mcp\tool\data_list;
+use local_mcp4ccs\mcp\tool\data_read;
 use local_mcp4ccs\mcp\tool\file_read;
+use local_mcp4ccs\mcp\tool\glossary_read;
+use local_mcp4ccs\mcp\tool\h5p_read;
+use local_mcp4ccs\mcp\tool\recording_read;
+use local_mcp4ccs\mcp\tool\wiki_list;
+use local_mcp4ccs\mcp\tool\wiki_read;
 
 /**
  * Registers the read-only MCP tools of this plugin. The plugin never provides WRITE tools.
@@ -43,6 +50,13 @@ final class provider implements read_provider_interface {
             new course_outline(),
             new file_list(),
             new file_read(),
+            new recording_read(),
+            new h5p_read(),
+            new data_list(),
+            new data_read(),
+            new glossary_read(),
+            new wiki_list(),
+            new wiki_read(),
         ];
     }
 }

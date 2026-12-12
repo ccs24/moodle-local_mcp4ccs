@@ -84,7 +84,7 @@ final class access_policy_test extends mcp_testcase {
         $student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
         $tools = $this->list_tools((int)$student->id);
 
-        foreach (['mcp4ccs_course_outline', 'mcp4ccs_file_list', 'mcp4ccs_file_read'] as $own) {
+        foreach (access_policy::own_tools() as $own) {
             $this->assertContains($own, $tools);
         }
         foreach (access_policy::DEFAULT_ALLOWED_TOOLS as $allowed) {
@@ -93,7 +93,7 @@ final class access_policy_test extends mcp_testcase {
         foreach (['forum_reply_to_post', 'send_message', 'create_course', 'get_course_participants', 'search_users'] as $hidden) {
             $this->assertNotContains($hidden, $tools);
         }
-        $this->assertCount(3 + count(access_policy::DEFAULT_ALLOWED_TOOLS), $tools);
+        $this->assertCount(count(access_policy::own_tools()) + count(access_policy::DEFAULT_ALLOWED_TOOLS), $tools);
     }
 
     public function test_student_cannot_invoke_hidden_tools(): void {

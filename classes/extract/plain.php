@@ -25,7 +25,7 @@
 namespace local_mcp4ccs\extract;
 
 /**
- * TXT, MD, CSV and VTT are returned as they are; HTML through html_to_text().
+ * TXT, MD, CSV and VTT are returned as they are; HTML through local\text::from_html().
  */
 final class plain {
     /**
@@ -45,7 +45,7 @@ final class plain {
      * @return result
      */
     public static function html(string $path): result {
-        return self::wrap(html_to_text(self::utf8((string)file_get_contents($path)), 0, false));
+        return self::wrap(\local_mcp4ccs\local\text::from_html(self::utf8((string)file_get_contents($path))));
     }
 
     /**

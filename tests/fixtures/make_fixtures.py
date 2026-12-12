@@ -90,3 +90,43 @@ with zipfile.ZipFile(os.path.join(out, "sample.odp"), "w") as z:
         '<presentation:notes><draw:frame><draw:text-box><text:p>Notatka ODP</text:p></draw:text-box></draw:frame></presentation:notes></draw:page>'
         '<draw:page draw:name="2"><draw:frame><draw:text-box><text:p>Slajd drugi</text:p></draw:text-box></draw:frame></draw:page>'
         '</office:presentation></office:body></office:document-content>' % O)
+
+# H5P packages (h5p.json + content/content.json only; libraries are not needed for text extraction).
+import json
+def h5p(name, title, library, content):
+    with zipfile.ZipFile(os.path.join(out, name), "w") as z:
+        z.writestr("h5p.json", json.dumps({"title": title, "mainLibrary": library, "language": "pl",
+            "embedTypes": ["iframe"], "preloadedDependencies": [{"machineName": library, "majorVersion": 1, "minorVersion": 0}]}))
+        z.writestr("content/content.json", json.dumps(content, ensure_ascii=False))
+
+multichoice = {
+    "question": "<p>Kto jest Championem?</p>",
+    "answers": [
+        {"text": "<div>Osoba z wpływem, która chce zmiany</div>", "correct": True,
+         "tipsAndFeedback": {"tip": "", "chosenFeedback": "<div>Dobrze, to Champion</div>", "notChosenFeedback": ""}},
+        {"text": "<div>Każdy uprzejmy rozmówca</div>", "correct": False,
+         "tipsAndFeedback": {"tip": "", "chosenFeedback": "<div>Nie, uprzejmość to za mało</div>", "notChosenFeedback": ""}},
+    ],
+    "overallFeedback": [{"from": 0, "to": 100, "feedback": "Wynik"}],
+    "behaviour": {"enableRetry": True, "singlePoint": False},
+    "UI": {"checkAnswerButton": "Sprawdź", "showSolutionButton": "Pokaż rozwiązanie"},
+}
+blanks = {
+    "text": "<p>Uzupełnij luki.</p>",
+    "questions": ["<p>Rozmowę prowadzimy według *SDP*.</p>", "<p>Wartość mierzymy w *złotych/PLN:waluta*.</p>"],
+    "behaviour": {"caseSensitive": False},
+    "overallFeedback": [{"from": 0, "to": 100}],
+}
+h5p("h5p_multichoice.h5p", "Champion", "H5P.MultiChoice", multichoice)
+h5p("h5p_blanks.h5p", "Luki", "H5P.Blanks", blanks)
+h5p("h5p_questionset.h5p", "Quiz CCS", "H5P.QuestionSet", {
+    "introPage": {"showIntroPage": True, "title": "Quiz CCS", "introduction": "<p>Sprawdź wiedzę o procesie.</p>"},
+    "questions": [
+        {"library": "H5P.MultiChoice 1.16", "params": multichoice, "subContentId": "a1"},
+        {"library": "H5P.Blanks 1.14", "params": blanks, "subContentId": "a2"},
+        {"library": "H5P.TrueFalse 1.8", "params": {"question": "<p>Lejek to prognoza.</p>", "correct": "false",
+            "l10n": {"trueText": "Prawda", "falseText": "Fałsz"}}, "subContentId": "a3"},
+    ],
+    "texts": {"prevButton": "Wstecz", "nextButton": "Dalej"},
+    "endGame": {"showResultPage": True, "solutionButtonText": "Pokaż rozwiązanie"},
+})

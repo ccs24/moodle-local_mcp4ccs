@@ -29,7 +29,7 @@ use context;
 use course_modinfo;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
-use local_mcp\security\untrusted_content;
+use local_mcp4ccs\local\text;
 use local_mcp4ccs\local\content_access;
 use local_mcp4ccs\mcp\access_policy;
 use section_info;
@@ -47,6 +47,11 @@ final class course_outline extends base_tool {
         'assign' => 'get_assignment',
         'resource' => 'mcp4ccs_file_list',
         'folder' => 'mcp4ccs_file_list',
+        'supervideo' => 'mcp4ccs_recording_read',
+        'h5pactivity' => 'mcp4ccs_h5p_read',
+        'data' => 'mcp4ccs_data_list',
+        'glossary' => 'mcp4ccs_glossary_read',
+        'wiki' => 'mcp4ccs_wiki_list',
     ];
 
     /** @var int Default number of top-level sections per response. */
@@ -179,7 +184,7 @@ final class course_outline extends base_tool {
             }
             return $item + ['available' => false, 'availability' => $this->availability($section->availableinfo, $course)];
         }
-        $summary = untrusted_content::text(format_text(
+        $summary = text::from_html(format_text(
             $section->summary,
             $section->summaryformat,
             ['context' => $context, 'noclean' => false]
@@ -261,7 +266,7 @@ final class course_outline extends base_tool {
             foreach ($instances as $instanceid => $cm) {
                 if (isset($records[$instanceid]) && $cm->uservisible) {
                     $html = format_module_intro($modname, $records[$instanceid], $cm->id, false);
-                    $intros[$cm->id] = untrusted_content::text($html);
+                    $intros[$cm->id] = text::from_html($html);
                 }
             }
         }
@@ -276,6 +281,6 @@ final class course_outline extends base_tool {
      * @return string
      */
     private function availability($info, stdClass $course): string {
-        return untrusted_content::text(\core_availability\info::format_info($info, $course));
+        return text::from_html(\core_availability\info::format_info($info, $course));
     }
 }
