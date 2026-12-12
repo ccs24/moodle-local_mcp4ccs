@@ -25,7 +25,9 @@
 namespace local_mcp4ccs\mcp;
 
 use local_mcp\extension\read_provider_interface;
-use local_mcp4ccs\mcp\tool\probe;
+use local_mcp4ccs\mcp\tool\course_outline;
+use local_mcp4ccs\mcp\tool\file_list;
+use local_mcp4ccs\mcp\tool\file_read;
 
 /**
  * Registers the read-only MCP tools of this plugin. The plugin never provides WRITE tools.
@@ -38,7 +40,9 @@ final class provider implements read_provider_interface {
      */
     public function get_read_tools(): array {
         return [
-            new probe(),
+            new course_outline(),
+            new file_list(),
+            new file_read(),
         ];
     }
 }

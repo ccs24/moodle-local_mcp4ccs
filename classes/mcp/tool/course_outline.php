@@ -1,0 +1,281 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Tool mcp4ccs_course_outline.
+ *
+ * @package   local_mcp4ccs
+ * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace local_mcp4ccs\mcp\tool;
+
+use cm_info;
+use context;
+use course_modinfo;
+use local_mcp\read\tool\base_tool;
+use local_mcp\security\authenticated_identity;
+use local_mcp\security\untrusted_content;
+use local_mcp4ccs\local\content_access;
+use local_mcp4ccs\mcp\access_policy;
+use section_info;
+use stdClass;
+
+/**
+ * The course as a participant sees it: sections, activities, their descriptions and label text.
+ */
+final class course_outline extends base_tool {
+    /** @var array<string, string> Module name => tool that reads its content (takes cmid). */
+    public const READ_TOOLS = [
+        'page' => 'page_get_content',
+        'book' => 'book_list_chapters',
+        'forum' => 'forum_list_discussions',
+        'assign' => 'get_assignment',
+        'resource' => 'mcp4ccs_file_list',
+        'folder' => 'mcp4ccs_file_list',
+    ];
+
+    /** @var int Default number of top-level sections per response. */
+    private const DEFAULT_LIMIT = 50;
+
+    /**
+     * Tool name.
+     *
+     * @return string
+     */
+    public function get_name(): string {
+        return 'mcp4ccs_course_outline';
+    }
+
+    /**
+     * Tool title.
+     *
+     * @return string
+     */
+    public function get_title(): string {
+        return 'Course: outline for participants';
+    }
+
+    /**
+     * Tool description for the model.
+     *
+     * @return string
+     */
+    public function get_description(): string {
+        return 'Use first to understand a course: returns its sections with summaries and the activities the user '
+            . 'can access (name, type, cmid, description as text, label text). Activities that are still locked '
+            . 'appear with available=false and the unlock condition. Where an activity has readable content, '
+            . 'read_with names a tool available to the user to call with its cmid. Paginated by sections (offset, limit).';
+    }
+
+    /**
+     * Input schema.
+     *
+     * @return array
+     */
+    public function get_input_schema(): array {
+        return $this->object_schema([
+            'courseid' => ['type' => 'integer', 'minimum' => 1],
+            'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Index of the first section, default 0.'],
+            'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200,
+                'description' => 'Number of sections, default ' . self::DEFAULT_LIMIT . '.'],
+        ], ['courseid']);
+    }
+
+    /**
+     * Capability checked by local_mcp in the course context.
+     *
+     * @return string
+     */
+    public function get_required_capability(): string {
+        return content_access::READ_CAPABILITY;
+    }
+
+    /**
+     * Course context.
+     *
+     * @param array $arguments Arguments.
+     * @return context
+     */
+    public function resolve_context(array $arguments): context {
+        return $this->course_context((int)$arguments['courseid']);
+    }
+
+    /**
+     * Build the outline.
+     *
+     * @param array $arguments Arguments.
+     * @param authenticated_identity $identity Caller.
+     * @return array
+     */
+    public function execute(array $arguments, authenticated_identity $identity): array {
+        $userid = (int)$identity->userid;
+        $course = get_course((int)$arguments['courseid']);
+        content_access::require_course($course, $userid);
+        $modinfo = get_fast_modinfo($course, $userid);
+        $intros = $this->load_intros($modinfo);
+
+        $top = array_values(array_filter($modinfo->get_section_info_all(), fn($s) => !$s->is_delegated()));
+        $offset = (int)($arguments['offset'] ?? 0);
+        $limit = (int)($arguments['limit'] ?? self::DEFAULT_LIMIT);
+        $sections = [];
+        foreach (array_slice($top, $offset, $limit) as $section) {
+            $item = $this->section($course, $modinfo, $section, $intros, $userid);
+            if ($item !== null) {
+                $sections[] = $item;
+            }
+        }
+        $next = $offset + $limit;
+        return [
+            'courseid' => (int)$course->id,
+            'name' => format_string($course->fullname, true, ['context' => \context_course::instance($course->id)]),
+            'url' => (new \moodle_url('/course/view.php', ['id' => $course->id]))->out(false),
+            'sections' => $sections,
+            'total' => count($top),
+            'offset' => $offset,
+            'next_offset' => $next < count($top) ? $next : null,
+        ];
+    }
+
+    /**
+     * One section with its activities, or null when hidden from the user.
+     *
+     * @param stdClass $course Course.
+     * @param course_modinfo $modinfo Modinfo for the user.
+     * @param section_info $section Section.
+     * @param array $intros Descriptions by cmid.
+     * @param int $userid User id.
+     * @return array|null
+     */
+    private function section(
+        stdClass $course,
+        course_modinfo $modinfo,
+        section_info $section,
+        array $intros,
+        int $userid
+    ): ?array {
+        $context = \context_course::instance($course->id);
+        $item = [
+            'section' => (int)$section->section,
+            'name' => get_section_name($course, $section),
+        ];
+        if (!$section->uservisible) {
+            if (!$section->visible || empty($section->availableinfo)) {
+                return null;
+            }
+            return $item + ['available' => false, 'availability' => $this->availability($section->availableinfo, $course)];
+        }
+        $summary = untrusted_content::text(format_text(
+            $section->summary,
+            $section->summaryformat,
+            ['context' => $context, 'noclean' => false]
+        ));
+        if ($summary !== '') {
+            $item['summary'] = $summary;
+        }
+        $item['activities'] = [];
+        foreach ($modinfo->sections[$section->section] ?? [] as $cmid) {
+            $activity = $this->activity($course, $modinfo, $modinfo->get_cm($cmid), $intros, $userid);
+            if ($activity !== null) {
+                $item['activities'][] = $activity;
+            }
+        }
+        return $item;
+    }
+
+    /**
+     * One activity, or null when the user cannot see it or MCP access is prohibited there.
+     *
+     * @param stdClass $course Course.
+     * @param course_modinfo $modinfo Modinfo for the user.
+     * @param cm_info $cm Activity.
+     * @param array $intros Descriptions by cmid.
+     * @param int $userid User id.
+     * @return array|null
+     */
+    private function activity(stdClass $course, course_modinfo $modinfo, cm_info $cm, array $intros, int $userid): ?array {
+        if (!$cm->is_visible_on_course_page() || !has_capability(content_access::READ_CAPABILITY, $cm->context, $userid)) {
+            return null;
+        }
+        $item = [
+            'cmid' => (int)$cm->id,
+            'name' => content_access::name($cm),
+            'type' => $cm->modname,
+            'typename' => $cm->get_module_type_name(),
+            'url' => content_access::url($cm),
+        ];
+        if (!$cm->uservisible) {
+            return $item + ['available' => false, 'availability' => $this->availability($cm->availableinfo, $course)];
+        }
+        $intro = $intros[$cm->id] ?? '';
+        if ($cm->modname === 'label') {
+            $item['text'] = $intro;
+        } else if ($intro !== '') {
+            $item['description'] = $intro;
+        }
+        if ($cm->modname === 'subsection') {
+            $delegated = $modinfo->get_section_info_by_component('mod_subsection', $cm->instance);
+            $sub = $delegated ? $this->section($course, $modinfo, $delegated, $intros, $userid) : null;
+            $item['activities'] = $sub['activities'] ?? [];
+            return $item;
+        }
+        $tool = self::READ_TOOLS[$cm->modname] ?? null;
+        // Restricted users get hints only for tools they can see; for others tool_visible() is always true.
+        if (
+            $tool !== null && content_access::can_read($cm, $userid)
+                && (new access_policy())->tool_visible($userid, $tool, false)
+        ) {
+            $item['read_with'] = ['tool' => $tool, 'arguments' => ['cmid' => (int)$cm->id]];
+        }
+        return $item;
+    }
+
+    /**
+     * Descriptions of all activities in the course as plain text, by cmid.
+     *
+     * @param course_modinfo $modinfo Modinfo.
+     * @return array<int, string>
+     */
+    private function load_intros(course_modinfo $modinfo): array {
+        global $DB;
+        $intros = [];
+        foreach ($modinfo->get_instances() as $modname => $instances) {
+            if (!$instances || !plugin_supports('mod', $modname, FEATURE_MOD_INTRO, true)) {
+                continue;
+            }
+            $records = $DB->get_records_list($modname, 'id', array_keys($instances), '', 'id, intro, introformat');
+            foreach ($instances as $instanceid => $cm) {
+                if (isset($records[$instanceid]) && $cm->uservisible) {
+                    $html = format_module_intro($modname, $records[$instanceid], $cm->id, false);
+                    $intros[$cm->id] = untrusted_content::text($html);
+                }
+            }
+        }
+        return $intros;
+    }
+
+    /**
+     * Availability conditions as text.
+     *
+     * @param mixed $info Value of availableinfo.
+     * @param stdClass $course Course.
+     * @return string
+     */
+    private function availability($info, stdClass $course): string {
+        return untrusted_content::text(\core_availability\info::format_info($info, $course));
+    }
+}

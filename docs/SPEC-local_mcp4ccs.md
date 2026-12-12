@@ -124,7 +124,7 @@ PHPUnit:
 - Adapter supervideo: ścieżka plikowa, zewnętrzna, `transcriptenabled = 0`, aktywność bez ścieżek; testy pomijane (`markTestSkipped`), gdy supervideo nie jest zainstalowany.
 - Polityka dostępu: student nie widzi i nie może wywołać `forum_reply_to_post`, `send_message`, `create_course`; trener widzi pełny zestaw zgodny z jego uprawnieniami.
  
-Test ręczny (checklista w `TESTING.md`): konto testowego studenta podłączone do Claude jako konektor `https://ccs24.com/local/mcp/server.php` na stagingu; pytania o treść kursu, plik PDF, H5P, nagranie.
+Test ręczny (checklista w `TESTING.md`): konto testowego studenta podłączone do Claude jako konektor `https://px24.pl/local/mcp/server.php` na stagingu (px24.pl = staging, `/opt/px24/dev503`); pytania o treść kursu, plik PDF, H5P, nagranie.
  
 ## 8. Etapy
  
@@ -157,3 +157,17 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **Sekcja 10, pkt 2** — „ograniczony użytkownik” wg reguły domyślnej z sekcji 5 (nie admin, brak `fullmcp` w systemie, brak `moodle/course:update` w żadnym kursie). Bez listy ról.
 - **Sekcja 10, pkt 3** — transkrypcji ukrytych przez trenera (`transcriptenabled = 0`) nie udostępniamy AI.
 - **Copyright** — „2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}”.
+- **M1, polityka** — narzędzia własne rozpoznawane po providerze (`access_policy::own_tools()`), nie po prefiksie `mcp4ccs_`: inna wtyczka nie odsłoni uczestnikom narzędzia samą nazwą. Wywołanie ukrytego narzędzia → `permission_denied` także dla narzędzi READ spoza białej listy (nie tylko WRITE).
+- **M1, polityka defensywna** — błąd sprawdzania admina lub `fullmcp` = „nie”; błąd sprawdzania `moodle/course:update` = użytkownik ograniczony. Admin i posiadacz `fullmcp` nie są więc blokowani przez błąd sprawdzania kursów; reszta „fail closed”. Decyzja keszowana w cache żądania (MUC `MODE_REQUEST`).
+- **M1, konsekwencja reguły z sekcji 5** — rola „Prowadzący bez praw edycji” (`teacher`) nie ma `moodle/course:update`, więc jest ograniczona.
+- **M1, ustawienia** — `settings.php` powstał w M1 (biała lista, `pdftotext`, limit rozmiaru, timeout), bo polityka i ekstrakcja ich wymagają. Diagnostyka i ustawienie transkrypcji — M2/M3.
+- **M1, `course_outline`** — stronicowanie po sekcjach (`offset`/`limit`, domyślnie 50). Aktywności z niespełnionym ograniczeniem widoczne jako `available: false` z opisem warunku, bez treści. Podpowiedź `read_with` tylko dla istniejących narzędzi (page, book, forum, assign, resource/folder). Podsekcje (`mod_subsection`) zagnieżdżone w aktywności.
+- **M1, `file_list`** — dokładnie jeden z `courseid`/`cmid` (sprawdzane w `resolve_context`, bez `oneOf` w schemacie — klienci MCP odrzucają `oneOf` na najwyższym poziomie). Stronicowanie `offset`/`limit` (domyślnie 100). Ukryte rozdziały książki i załączniki zadania przed datą udostępnienia (gdy „zawsze pokazuj opis” wyłączone) są pomijane.
+- **M1, ekstrakcja — statusy** — oprócz `ok`, `no_text`, `needs_ocr`: `too_large` (nie keszowany), `error` (keszowany, ponawiany po 24 h), w liście plików także `pending` (obsługiwany, jeszcze nie wyodrębniony). Typy nieobsługiwane → `no_text`. DOCX bez znaczników stron (liczba stron z `docProps/app.xml`); XLSX ze znacznikami `[Sheet nazwa]`.
+- **M1, kodowanie** — pliki tekstowe nie w UTF-8 traktowane jako Windows-1250.
+- **M1, `fileid`** — base64url(JSON krotki) + HMAC-SHA256; ładunek jest czytelny (podpisany, nie szyfrowany). Sekret w `local_mcp4ccs/fileidsecret`, tworzony przy pierwszym użyciu. Fałszywy lub obcy obszar → `not_found`.
+- **M1, uruchamianie `pdftotext`** — `proc_open` z tablicą argumentów (bez `\core\process`, którego nie ma w 5.3; `symfony/process` jest tylko w zależnościach dev).
+- **Staging** — `https://px24.pl` (`/opt/px24/dev503`); sekcja 7 zaktualizowana.
+- **Prowadzący bez prawa edycji** — pozostaje ograniczony (decyzja właściciela). Pełny dostęp MCP nadaje się przez rolę systemową z `local/mcp4ccs:fullmcp` (przypisaną w kontekście systemu); przypisanie w kursie nie działa, bo polityka sprawdza tę capability tylko w kontekście systemu.
+- **Kodowanie plików tekstowych** — UTF-8 (główne); UTF-16 LE/BE rozpoznawane po BOM; w pozostałych przypadkach nie-UTF-8 → Windows-1250.
+- **`read_with` w `course_outline`** — dla użytkowników ograniczonych wskazuje tylko narzędzia, które widzą wg polityki; dla nieograniczonych bez zmian.

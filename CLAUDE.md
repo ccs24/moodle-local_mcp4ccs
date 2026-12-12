@@ -3,8 +3,9 @@
 - Moodle 5.3 w /opt/px24/dev503 (kod WWW w public/). Plugin: public/local/mcp4ccs.
 - Wzorce w local_mcp: public/local/mcp/classes/extension, public/local/mcp/classes/read/tool_interface.php,
   public/local/mcp/tool/page (narzędzie odczytu), blok public/blocks/mcp nie jest zainstalowany - polityka dostępu wg SPEC sekcja 5.
-- Testy: vendor/bin/phpunit --filter local_mcp4ccs (z /opt/px24/dev503). Po zmianach w db/ lub version.php:
-  sudo -u www-data php public/admin/cli/upgrade.php (uruchamia użytkownik - sudo wymaga hasła).
+- Testy: vendor/bin/phpunit --filter local_mcp4ccs (z /opt/px24/dev503). Skrypty CLI Moodle są w admin/cli/ (poza public/),
+  PHPUnit w public/admin/tool/phpunit/cli/. Po zmianach w db/ lub version.php:
+  sudo -u www-data php admin/cli/upgrade.php (uruchamia użytkownik - sudo wymaga hasła).
 - PHPUnit po dodaniu wtyczki lub zmianie db/: php public/admin/tool/phpunit/cli/util.php --drop,
   potem php public/admin/tool/phpunit/cli/init.php (bez sudo; sam init nie przebudowuje bazy testowej).
 - Behat pomijamy. Styl: phpcs --standard=moodle.
