@@ -148,3 +148,12 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 2. Kto jest „ograniczonym użytkownikiem”: domyślna reguła z sekcji 5 czy lista ról.
 3. Czy udostępniać AI transkrypcje, które trener ukrył w aktywności (domyślnie nie).
  
+
+## Decyzje
+
+- **M0** — `$plugin->requires = 2026100500` (Moodle 5.3 wg `version.php` instancji dev). Tymczasowe narzędzie `mcp4ccs_probe` tylko do weryfikacji M0; do usunięcia w M1.
+- **M0** — specyfikacja zostaje w `docs/SPEC-local_mcp4ccs.md`; CLAUDE.md poprawiony.
+- **Sekcja 10, pkt 1** — plik VTT z TurboScribe dostarczony: `tests/fixtures/turboscribe_sample.vtt`.
+- **Sekcja 10, pkt 2** — „ograniczony użytkownik” wg reguły domyślnej z sekcji 5 (nie admin, brak `fullmcp` w systemie, brak `moodle/course:update` w żadnym kursie). Bez listy ról.
+- **Sekcja 10, pkt 3** — transkrypcji ukrytych przez trenera (`transcriptenabled = 0`) nie udostępniamy AI.
+- **Copyright** — „2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}”.
