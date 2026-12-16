@@ -177,3 +177,6 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **M2, `glossary_read`** — tylko wpisy zatwierdzone (`approved = 1`), łącznie z eksportowanymi do głównego słownika (`sourceglossaryid`), alfabetycznie; wyszukiwanie po pojęciu, aliasie i definicji.
 - **M2, `wiki_*`** — reguły `mod_wiki` (jak w jego API zewnętrznym): `wiki_get_visible_subwikis()`, `wiki_user_can_view()`, odświeżenie `cachedcontent`. W wiki indywidualnej `owner` = `self`/`other`, bez nazwisk.
 - **M2, tekst z HTML** — wspólny `local\text::from_html()`: Moodle `html_to_text()` zamienia `<b>`, `<strong>`, `<th>` na WIELKIE LITERY; helper temu zapobiega. Dotyczy też narzędzi z M1 (`course_outline`, pliki HTML).
+
+- **Warstwa External API (decyzja właściciela, 2026-12-16)** — każde narzędzie ma być funkcją External API Moodle w `local_mcp4ccs` (`classes/external/`, `db/services.php`); `local_mcp` tylko udostępnia je przez cienki adapter. Zastępuje założenie z sekcji 4, że logika narzędzi żyje w klasach `local_mcp`. Szczegóły planu czekają na akceptację.
+- **Odbiorcy (decyzja właściciela, 2026-12-16)** — wtyczka służy zespołowi (trenerzy, konsultanci, kuratorzy), nie studentom (zmiana względem sekcji 1). Uprawnienia, widoczność, ograniczenia dostępu i grupy wywołującego nadal obowiązują w każdej funkcji.
