@@ -6,7 +6,7 @@ Plugin Moodle dla CCS Poland (ccs24.com). Dokument dla Claude Code: buduj etapam
  
 ## 1. Cel
  
-1. **Odczyt treści kursu przez AI trenera**: narzędzia MCP tylko do odczytu, rozszerzające `local_mcp` (EduardoKrausME), dzięki którym Claude/ChatGPT trenera lub konsultanta może używać materiałów kursu jako kontekstu.
+1. **Praca trenera z kursem przez AI**: narzędzia MCP odczytu i (od 0.4.0) zapisu, rozszerzające `local_mcp` (EduardoKrausME), dzięki którym Claude/ChatGPT trenera lub konsultanta może używać materiałów kursu jako kontekstu.
 2. **Polityka dostępu**: z MCP korzystają tylko trenerzy i konsultanci (decyzja z 2026-12-17). Studenci mają wyłącznie `mcp4ccs_whoami`.
  
 Plugin nie zmienia niczego w interfejsie Moodle widocznym dla uczestnika. Nie ma własnych stron dla studentów, tylko ustawienia i diagnostykę dla admina.
@@ -29,7 +29,7 @@ Plugin nie zmienia niczego w interfejsie Moodle widocznym dla uczestnika. Nie ma
 | `local/mcp4ccs:readcontent` | module | student, teacher, editingteacher, manager | odczyt treści aktywności przez narzędzia MCP; „Zabroń” w aktywności wyklucza ją z MCP |
 | `local/mcp4ccs:fullmcp` | system | manager | pełny dostęp MCP bez `local/mcp4ccs:read` (sekcja 5) |
  
-## 4. Narzędzia MCP (tylko odczyt)
+## 4. Narzędzia MCP
  
 Rejestracja przez `classes/mcp/provider.php` implementujący `\local_mcp\extension\read_provider_interface` (`get_read_tools()`). `local_mcp` wykrywa go automatycznie. Każde narzędzie implementuje `\local_mcp\read\tool_interface`: `get_name`, `get_title`, `get_description`, `get_input_schema`, `get_required_capability`, `resolve_context`, `execute(array $arguments, authenticated_identity $identity)`. Wzorzec: `local/mcp/tool/page/classes/read/get_content.php`.
  
@@ -55,6 +55,17 @@ Wspólne zasady:
 | `mcp4ccs_glossary_read` | `cmid`, `search`, `offset`, `limit` | Zatwierdzone wpisy słownika: pojęcie, aliasy, definicja |
 | `mcp4ccs_wiki_list` / `mcp4ccs_wiki_read` | `cmid` / `cmid`, `pageid` | Strony wiki z respektowaniem trybu grupowego i indywidualnego |
 | `mcp4ccs_recording_read` | `cmid`, `track` (opcjonalnie), `offset`, `limit` | Tytuł, intro, znaczniki (jeśli są) i transkrypcja nagrania jako `[mm:ss] tekst` |
+ 
+| `mcp4ccs_user_find` | `courseid`, `query` | Osoba do zapisu na kurs: tylko dokładny e-mail lub nazwa użytkownika, do 5 wyników. Pola tożsamości według ustawień serwisu, stan zapisu, role w kursie oraz role, które wywołujący może nadać. Uprawnienie `enrol/manual:enrol` |
+| `mcp4ccs_course_create` (zapis) | `categoryid`, `fullname`, `shortname`, `summary`, `format`, `startdate` (RRRR-MM-DD) | Nowy kurs z ustawieniami domyślnymi serwisu i autor zapisany z rolą `creatornewroleid`. Uprawnienie `moodle/course:create` w kategorii |
+ 
+### 4.0 Narzędzia zapisu
+ 
+- Rejestracja w tym samym providerze (`write_provider_interface`, `get_write_tools()`). Klasa bazowa `classes/mcp/tool/write_tool.php`.
+- Każdy zapis wymaga potwierdzenia i obsługuje `dry_run`. `is_destructive()` = prawda, gdy narzędzie usuwa lub nadpisuje dane.
+- **Czytelny podgląd**: kategoria, kurs, osoba, aktywność i rola zawsze z nazwą, nie samym numerem (`classes/local/preview_labels.php`).
+- Te same sprawdzenia w podglądzie i przy wykonaniu. Uprawnienie i politykę `local_mcp` sprawdza przed jednym i drugim.
+- Błędne argumenty: `invalid_params` z nazwą argumentu i komunikatem dla użytkownika, już w podglądzie.
  
 ### 4.1 Pliki — wyciąganie tekstu
  
@@ -102,9 +113,9 @@ Etap 2: adapter `mod_lessonvideo` (rozdziały z `lessonvideo_chapters` jako spis
  
 - `lib.php`: `function local_mcp4ccs_mcp_access_policy(): \local_mcp\extension\access_policy_interface` zwracający `\local_mcp4ccs\mcp\access_policy` (interfejs ma metody `tool_visible(int $userid, string $tool, bool $write): bool` i `authorize_tool(int $userid, string $tool, bool $write, context $context, array $args): void`).
 - **Trener w kursie** = `local/mcp4ccs:read` w kontekście kursu **oraz** możliwość wejścia do kursu: aktywny zapis albo `moodle/course:view`, i `can_access_course()`. Zawieszony lub zakończony zapis odbiera status, także gdy kurs wpuszcza gości. Administrator serwisu i posiadacz `local/mcp4ccs:fullmcp` w kontekście systemu mają status zawsze.
-- **Trener ogólnie** (czy widzi listę narzędzi) = trener w co najmniej jednym kursie, administrator albo `fullmcp`.
+- **Trener ogólnie** (czy widzi listę narzędzi) = trener w co najmniej jednym kursie, osoba z `moodle/course:create` w co najmniej jednej kategorii, administrator albo `fullmcp`. Prawo tworzenia kursów nie daje dostępu do istniejących kursów.
 - Jedno miejsce prawdy dla polityki, `content_access` i `whoami`: `classes/local/trainer_access.php`, z cache na czas żądania.
-- Trener widzi wszystkie narzędzia `local_mcp` i `mcp4ccs_*`, odczytu i zapisu. `authorize_tool()` odrzuca wywołanie dotyczące kursu, w którym nie jest trenerem, dla narzędzi każdej wtyczki. Kurs wynika z kontekstu wywołania (kurs, moduł, blok) i z argumentów `courseid`, `cmid`, `cmids`, `contextid` (także z przedrostkiem, np. `sourcecmid`).
+- Trener widzi narzędzia `local_mcp` i `mcp4ccs_*`, odczytu i zapisu, oprócz narzędzi z ustawienia `hiddentools` (administracyjne; wywołanie → `permission_denied`). Administrator i `fullmcp` widzą wszystkie. `authorize_tool()` odrzuca wywołanie dotyczące kursu, w którym nie jest trenerem, dla narzędzi każdej wtyczki. Kurs wynika z kontekstu wywołania (kurs, moduł, blok) i z argumentów `courseid`, `cmid`, `cmids`, `contextid` (także z przedrostkiem, np. `sourcecmid`).
 - Kontekst systemu, kategorii i użytkownika: bez dodatkowej blokady, decydują uprawnienia Moodle sprawdzane przez `local_mcp`.
 - Konsultantów zapisujemy na kurs z rolą prowadzącego. Rola w kategorii nie jest osobno wspierana: samo `local/mcp4ccs:read` w kategorii nie czyni trenerem (osoba z `moodle/course:view` w kategorii spełnia warunek wejścia do kursu).
 - Pozostali (studenci): `tools/list` zawiera tylko `mcp4ccs_whoami`, każde inne narzędzie → `permission_denied`.
@@ -115,6 +126,7 @@ Etap 2: adapter `mod_lessonvideo` (rozdziały z `lessonvideo_chapters` jako spis
  
 `settings.php`:
 - Ścieżka `pdftotext`, maks. rozmiar pliku, timeout ekstrakcji.
+- `hiddentools`: narzędzia ukryte przed trenerami, jedna nazwa na linię. Domyślnie lista z `classes/local/hidden_tools.php`; puste pole niczego nie ukrywa.
 - Czy udostępniać transkrypcję, gdy w supervideo wyłączono `transcriptenabled` (domyślnie: nie).
  
 Strona diagnostyczna (admin): dostępność `pdftotext`, wersja `local_mcp`, wykryte integracje (supervideo z informacją, czy obsługuje transkrypcje Vimeo), stan cache ekstrakcji, lista narzędzi widocznych dla przykładowego studenta.
@@ -147,7 +159,7 @@ Test ręczny (checklista w `TESTING.md`): konto testowego trenera podłączone d
  
 ## 9. Poza zakresem
  
-Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop, treść pytań quizu, OCR skanów, automatyczna transkrypcja audio (robimy ją w TurboScribe), jakiekolwiek narzędzia zapisu MCP, zmiany w interfejsie dla uczestników.
+Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop, treść pytań quizu, OCR skanów, automatyczna transkrypcja audio (robimy ją w TurboScribe), zmiany w interfejsie dla uczestników.
  
 ## 10. Otwarte kwestie do potwierdzenia z właścicielem
  
@@ -193,3 +205,9 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **Jednakowy błąd (2026-12-17)** — `data_read`, `wiki_read`, `file_read`: obiekt nieistniejący i niedostępny → `not_found` z tym samym komunikatem. `file_read` sprawdza dostęp już w `resolve_context()`, bo `local_mcp` odpowiedziałby wcześniej `permission_denied`. Użytkownik bez dostępu trenera dostaje zawsze `permission_denied`.
 - **Dostęp per kurs (decyzja właściciela, 2026-12-17, M9)** — trener w kursie X, który w kursie Y jest studentem albo nikim, nie dostaje w Y żadnego narzędzia, także narzędzi `local_mcp`. Zawieszony zapis odbiera dostęp. Konsultanci są zapisywani na kurs z rolą prowadzącego.
 - **`whoami`, kursy z nieaktywnym zapisem (M9)** — lista obejmuje aktywne zapisy oraz kursy, w których wywołujący ma `local/mcp4ccs:read`, ale zapis jest zawieszony lub zakończony (`has_read` = tak, `is_trainer_here` = nie). Zawieszonych zapisów studenta nie pokazujemy.
+- **Pierwszy kurs trenera (decyzja właściciela, 2026-12-17, M10)** — `moodle/course:create` w dowolnej kategorii daje ogólny status trenera. W kursie nadal obowiązuje reguła z M9. Sprawdzane `has_capability()` dla wskazanego użytkownika w każdej kategorii, bo `core_course_category::make_categories_list()` działa tylko dla użytkownika bieżącego.
+- **Własne tworzenie kursu (M10)** — `mcp4ccs_course_create` zamiast czekania na poprawkę `create_course` w `local_mcp`. Zapis autora odwzorowuje `course/edit.php` (`enrol_try_internal_enrol()` z `$CFG->creatornewroleid`). `create_course` zostaje widoczne; opis naszego narzędzia kieruje model do właściwego.
+- **Ukryte narzędzia administracyjne (M10)** — ustawienie `hiddentools`. Domyślnie tylko narzędzia, których role `teacher`, `editingteacher` i `coursecreator` nigdy nie mogą użyć. `cohort_enrol_cohort` zostaje widoczne, bo `editingteacher` ma `enrol/cohort:config` w kursie. Ustawienie nie wymaga kroku w `db/upgrade.php`: Moodle zapisuje wartość domyślną po aktualizacji, a do tego czasu działa lista z kodu.
+- **Wyszukanie osoby (M10)** — tylko dokładne dopasowanie, bez listowania użytkowników serwisu. Wynik zawiera też role możliwe do nadania, bo `enrol_user` wymaga `roleid`, a żadne narzędzie widoczne dla trenera go nie podaje.
+- **`course_outline`, quiz i lekcja (M10)** — podpowiedzi `get_quiz` i `lesson_get_navigation`. Przy lekcji tylko dla osób z `mod/lesson:edit`, bo tego wymaga narzędzie; prowadzący bez prawa edycji dostałby odmowę.
+- **`whoami`, `client_hint` (M10)** — klienci MCP zapamiętują listę narzędzi, dlatego odpowiedź przypomina o jej odświeżeniu, w języku użytkownika.

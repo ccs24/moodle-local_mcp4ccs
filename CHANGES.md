@@ -1,5 +1,18 @@
 # Changes
 
+## 0.4.0 (2026121702)
+
+- First WRITE tool: `mcp4ccs_course_create` creates a course with the site defaults and enrols the author
+  with the role from `creatornewroleid`, as `course/edit.php` does. Every mcp4ccs WRITE tool asks for
+  confirmation, supports `dry_run` and shows names, not only ids, in its preview.
+- New tool `mcp4ccs_user_find`: finds a person to enrol by the complete e-mail address or username.
+- Users who can create courses in a category (`moodle/course:create`) count as trainers in general, so they
+  can create their first course. Access to existing courses has not changed.
+- New setting `hiddentools`: administrative tools that trainers do not see and cannot call. Site
+  administrators and users with `local/mcp4ccs:fullmcp` are not affected.
+- `mcp4ccs_whoami` returns `can_create_courses`, `course_categories` and `client_hint`.
+- `mcp4ccs_course_outline` names the tools for quizzes and lessons.
+
 ## 0.3.0 (2026121701)
 
 - MCP is for trainers and consultants only. New capability `local/mcp4ccs:read` (course; teacher,
