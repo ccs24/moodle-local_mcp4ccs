@@ -25,6 +25,16 @@
 defined('MOODLE_INTERNAL') || die();
 
 $capabilities = [
+    'local/mcp4ccs:read' => [
+        'captype' => 'read',
+        'contextlevel' => CONTEXT_COURSE,
+        'riskbitmask' => RISK_PERSONAL,
+        'archetypes' => [
+            'teacher' => CAP_ALLOW,
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
     'local/mcp4ccs:readcontent' => [
         'captype' => 'read',
         'contextlevel' => CONTEXT_MODULE,

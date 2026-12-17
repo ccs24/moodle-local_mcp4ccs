@@ -24,15 +24,14 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['allowedtools'] = 'Allowed local_mcp tools for participants';
-$string['allowedtools_desc'] = 'Tool names, one per line, that participants (users who are not admins, lack local/mcp4ccs:fullmcp and cannot update any course) may see and call in addition to the mcp4ccs_* tools. WRITE tools are never allowed for them.';
 $string['extractfailed'] = 'Text extraction failed.';
 $string['extracttimedout'] = 'Text extraction timed out.';
 $string['extracttimeout'] = 'Extraction timeout (seconds)';
 $string['extracttimeout_desc'] = 'Maximum run time of pdftotext for one file.';
 $string['maxfilesize'] = 'Maximum file size for extraction (MB)';
 $string['maxfilesize_desc'] = 'Larger files are listed with status too_large and their text is not extracted.';
-$string['mcp4ccs:fullmcp'] = 'Use all MCP tools without the participant access policy';
+$string['mcp4ccs:fullmcp'] = 'Use all MCP tools without being a trainer in any course';
+$string['mcp4ccs:read'] = 'Use MCP as a trainer: read course content and use all MCP tools';
 $string['mcp4ccs:readcontent'] = 'Read activity content through MCP tools';
 $string['pdftotextmissing'] = 'pdftotext is not available at the configured path.';
 $string['pdftotextpath'] = 'Path to pdftotext';

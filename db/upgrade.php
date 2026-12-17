@@ -52,5 +52,12 @@ function xmldb_local_mcp4ccs_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121700, 'local', 'mcp4ccs');
     }
 
+    if ($oldversion < 2026121701) {
+        // The allow-list of local_mcp tools for participants was removed: MCP is for trainers only.
+        unset_config('allowedtools', 'local_mcp4ccs');
+
+        upgrade_plugin_savepoint(true, 2026121701, 'local', 'mcp4ccs');
+    }
+
     return true;
 }
