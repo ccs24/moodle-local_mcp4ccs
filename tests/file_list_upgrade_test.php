@@ -31,9 +31,6 @@ require_once(__DIR__ . '/mcp_testcase.php');
  * @covers    \local_mcp4ccs\mcp\tool\file_list
  */
 final class file_list_upgrade_test extends mcp_testcase {
-    /** @var int Version installed before install.xml was added. */
-    private const FIRST_VERSION = 2026121200;
-
     /**
      * Course with a File (PDF), a Folder (PDF and DOCX) and an Assignment with an additional file.
      *
@@ -86,24 +83,52 @@ final class file_list_upgrade_test extends mcp_testcase {
     }
 
     /**
-     * A site upgraded from the first version must get the table from db/upgrade.php.
+     * Versions that may lack the table.
      *
+     * @return array<string, array{0: int}>
+     */
+    public static function old_versions(): array {
+        return [
+            'first version, before install.xml' => [2026121200],
+            'last version without the upgrade step' => [2026121202],
+        ];
+    }
+
+    /**
+     * An upgraded site gets the table from db/upgrade.php, identical to install.xml; repeating the step is safe.
+     *
+     * @dataProvider old_versions
+     * @param int $oldversion Installed version.
      * @return void
      */
-    public function test_after_upgrade_from_first_version(): void {
+    public function test_upgrade_creates_table(int $oldversion): void {
         global $CFG, $DB;
         require_once($CFG->libdir . '/upgradelib.php');
+        $plugindir = \core_component::get_component_directory('local_mcp4ccs');
+        require_once($plugindir . '/db/upgrade.php');
         // Table changes commit implicitly, so the rollback reset cannot be used.
         $this->preventResetByRollback();
         $dbman = $DB->get_manager();
-        $plugindir = \core_component::get_component_directory('local_mcp4ccs');
         $dbman->drop_table(new \xmldb_table('local_mcp4ccs_extract'));
         try {
-            set_config('version', self::FIRST_VERSION, 'local_mcp4ccs');
-            if (is_readable($plugindir . '/db/upgrade.php')) {
-                require_once($plugindir . '/db/upgrade.php');
-                xmldb_local_mcp4ccs_upgrade(self::FIRST_VERSION);
+            // The second run finds the table already there, as on a site installed from install.xml.
+            for ($run = 1; $run <= 2; $run++) {
+                set_config('version', $oldversion, 'local_mcp4ccs');
+                $this->assertTrue(xmldb_local_mcp4ccs_upgrade($oldversion));
+                // The savepoint locks the site as being upgraded; the real upgrade script unlocks it at the end.
+                unset_config('upgraderunning');
+                $this->assertTrue($dbman->table_exists('local_mcp4ccs_extract'));
+                $this->assertGreaterThan($oldversion, (int)get_config('local_mcp4ccs', 'version'));
             }
+
+            $xmlfile = new \xmldb_file($plugindir . '/db/install.xml');
+            $this->assertTrue($xmlfile->loadXMLStructure());
+            $this->assertSame([], $dbman->check_database_schema($xmlfile->getStructure(), ['extratables' => false]));
+            $indexes = array_values($DB->get_indexes('local_mcp4ccs_extract'));
+            $this->assertCount(1, $indexes);
+            $this->assertTrue((bool)$indexes[0]['unique']);
+            $this->assertSame(['contenthash'], $indexes[0]['columns']);
+
             $this->assert_files_listed();
         } finally {
             if (!$dbman->table_exists('local_mcp4ccs_extract')) {

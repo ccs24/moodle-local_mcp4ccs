@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'local_mcp4ccs';
-$plugin->version      = 2026121202;
+$plugin->version      = 2026121700;
 $plugin->requires     = 2026100500; // Moodle 5.3.
 $plugin->maturity     = MATURITY_ALPHA;
-$plugin->release      = '0.2.0';
+$plugin->release      = '0.2.1';
 $plugin->dependencies = ['local_mcp' => 2026121000]; // Local_mcp 1.4.17 or newer.
