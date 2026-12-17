@@ -31,6 +31,7 @@ require_once(__DIR__ . '/mcp_testcase.php');
  * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \local_mcp4ccs\mcp\tool\rubric_create
+ * @covers    \local_mcp4ccs\mcp\tool\rubric_grade
  * @covers    \local_mcp4ccs\local\assign_grading
  */
 final class rubric_grading_test extends mcp_testcase {
@@ -248,5 +249,197 @@ final class rubric_grading_test extends mcp_testcase {
         $cmid = $this->assignment();
         $teacher = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'teacher')->id;
         $this->assert_call_fails('permission_denied', $teacher, 'mcp4ccs_rubric_create', $this->rubric_args($cmid), 'write');
+    }
+
+    public function test_rubric_grade_without_workflow_matches_the_rubric(): void {
+        global $DB;
+        $cmid = $this->assignment();
+        $this->create_rubric($cmid);
+        $time = $this->submit($cmid, (int)$this->student->id);
+
+        [$preview, $result] = $this->write(
+            $this->teacher,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, (int)$this->student->id, $time)
+        );
+        $this->assertSame('Ewa Nowak', $preview['participant']['fullname']);
+        $this->assertSame(7.0, $preview['points']);
+        $this->assertSame('70.00', $preview['grade']);
+        $this->assertNull($preview['replaces_grade']);
+        $this->assertNull($preview['workflow']);
+        $this->assertSame('Trafny', $preview['criteria'][0]['level']);
+
+        // The same levels through the rubric API, as the grading form computes them.
+        $assign = $this->assign($cmid);
+        $controller = assign_grading::rubric($assign);
+        $controller->set_grade_range(make_grades_menu(100), true);
+        $instance = $controller->get_or_create_instance(0, $this->teacher, 0);
+        $levels = [];
+        foreach ($controller->get_definition()->rubric_criteria as $id => $criterion) {
+            $scores = array_column($criterion['levels'], 'score', 'id');
+            $levels[$id] = ['levelid' => array_search(count($levels) ? 3 : 4, $scores)];
+        }
+        $instance->update(['criteria' => $levels]);
+        $expected = (float)$instance->get_grade();
+        $this->assertSame(70.0, $expected);
+
+        $this->assertSame('70.00', $result['grade']);
+        $this->assertSame((float)$assign->get_user_grade($this->student->id, false)->grade, $expected);
+        $this->assertSame($expected, $this->gradebook($cmid, (int)$this->student->id));
+        $gradeid = $assign->get_user_grade($this->student->id, false)->id;
+        $this->assertStringContainsString(
+            'Plan do doprecyzowania',
+            $DB->get_field('assignfeedback_comments', 'commenttext', ['grade' => $gradeid])
+        );
+        $remark = $DB->sql_compare_text('remark');
+        $this->assertTrue($DB->record_exists_select(
+            'gradingform_rubric_fillings',
+            "$remark = :remark",
+            ['remark' => 'Dobry trigger']
+        ));
+    }
+
+    public function test_rubric_grade_with_marking_workflow(): void {
+        $cmid = $this->assignment(['markingworkflow' => 1]);
+        $this->create_rubric($cmid);
+        $student = (int)$this->student->id;
+        $time = $this->submit($cmid, $student);
+
+        [$preview, $result] = $this->write($this->teacher, 'mcp4ccs_rubric_grade', $this->grade_args($cmid, $student, $time));
+        $this->assertSame(['before' => 'notmarked', 'after' => 'notmarked'], $preview['workflow']);
+        $this->assertSame('70.00', $result['grade']);
+        $this->assertSame('notmarked', $result['workflowstate']);
+        $this->assertNull($this->gradebook($cmid, $student));
+
+        $args = $this->grade_args($cmid, $student, $time, ['workflowstate' => 'readyforrelease',
+            'criteria' => [['criterion' => 1, 'level' => 2], ['criterion' => 2, 'level' => 6]]]);
+        [$preview, $result] = $this->write($this->teacher, 'mcp4ccs_rubric_grade', $args);
+        $this->assertSame(['before' => 'notmarked', 'after' => 'readyforrelease'], $preview['workflow']);
+        $this->assertSame('70.00', $preview['replaces_grade']);
+        $this->assertSame('80.00', $result['grade']);
+        $this->assertSame('readyforrelease', $result['workflowstate']);
+        $this->assertNull($this->gradebook($cmid, $student));
+
+        $this->assert_call_fails('grade_locked', $this->teacher, 'mcp4ccs_rubric_grade', $args, 'write');
+
+        $this->write($this->teacher, 'assign_release_grades', ['cmid' => $cmid, 'userid' => $student,
+            'expected_state' => 'readyforrelease']);
+        $this->assertSame(80.0, $this->gradebook($cmid, $student));
+        $this->setUser($student);
+        $grades = grade_get_grades($this->course->id, 'mod', 'assign', $this->assign($cmid)->get_instance()->id, $student);
+        $this->assertFalse((bool)$grades->items[0]->grades[$student]->hidden);
+    }
+
+    public function test_rubric_grade_refusals(): void {
+        $cmid = $this->assignment();
+        $student = (int)$this->student->id;
+        $time = $this->submit($cmid, $student);
+        $this->assert_call_fails(
+            'rubric_not_active',
+            $this->teacher,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, $student, $time),
+            'write'
+        );
+        $this->create_rubric($cmid);
+
+        $this->assert_call_fails(
+            'submission_changed',
+            $this->teacher,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, $student, $time - 60),
+            'write'
+        );
+        $this->assert_call_fails(
+            'invalid_params',
+            $this->teacher,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, $student, $time, ['criteria' => [['criterion' => 1, 'level' => 4]]]),
+            'write'
+        );
+        $this->assert_call_fails('invalid_params', $this->teacher, 'mcp4ccs_rubric_grade', $this->grade_args(
+            $cmid,
+            $student,
+            $time,
+            ['criteria' => [['criterion' => 1, 'level' => 4], ['criterion' => 1, 'level' => 2]]]
+        ), 'write');
+        $this->assert_call_fails('invalid_params', $this->teacher, 'mcp4ccs_rubric_grade', $this->grade_args(
+            $cmid,
+            $student,
+            $time,
+            ['criteria' => [['criterion' => 1, 'level' => 5], ['criterion' => 2, 'level' => 3]]]
+        ), 'write');
+        $outsider = (int)$this->getDataGenerator()->create_user()->id;
+        $this->assert_call_fails(
+            'permission_denied',
+            $this->teacher,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, $outsider, 0),
+            'write'
+        );
+        $this->assertFalse($this->assign($cmid)->get_user_grade($student, false));
+
+        $this->write($this->teacher, 'mcp4ccs_rubric_grade', $this->grade_args($cmid, $student, $time));
+        $pending = $this->call($this->teacher, 'mcp4ccs_rubric_grade', $this->grade_args(
+            $cmid,
+            $student,
+            $time,
+            ['criteria' => [['criterion' => 1, 'level' => 0], ['criterion' => 2, 'level' => 0]]]
+        ), 'write');
+        $this->assertSame('70.00', $pending['preview']['replaces_grade']);
+        $this->assertSame('0.00', $pending['preview']['grade']);
+        $this->assertTrue((new mcp\tool\rubric_grade())->is_destructive());
+        $this->assertSame(70.0, $this->gradebook($cmid, $student));
+    }
+
+    public function test_rubric_grade_by_ids_and_without_comments(): void {
+        $cmid = $this->assignment(['assignfeedback_comments_enabled' => 0]);
+        $this->create_rubric($cmid);
+        $student = (int)$this->student->id;
+        $time = $this->submit($cmid, $student);
+        $criteria = array_values(assign_grading::rubric($this->assign($cmid))->get_definition()->rubric_criteria);
+        $choices = [];
+        foreach ($criteria as $criterion) {
+            $choices[] = ['criterion' => (int)$criterion['id'], 'level' => (int)array_key_last($criterion['levels'])];
+        }
+
+        $this->assert_call_fails(
+            'invalid_params',
+            $this->teacher,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, $student, $time, ['criteria' => $choices]),
+            'write'
+        );
+        $args = $this->grade_args($cmid, $student, $time, ['criteria' => $choices]);
+        unset($args['feedback']);
+        [$preview, $result] = $this->write($this->teacher, 'mcp4ccs_rubric_grade', $args);
+        $this->assertSame([(int)$criteria[0]['id'], (int)$criteria[1]['id']], array_column($preview['criteria'], 'criterion_id'));
+        $this->assertSame('100.00', $result['grade']);
+    }
+
+    public function test_rubric_grade_by_teacher_in_separate_groups(): void {
+        $gen = $this->getDataGenerator();
+        $cmid = $this->assignment(['groupmode' => SEPARATEGROUPS]);
+        $this->create_rubric($cmid);
+        $teacher = (int)$gen->create_and_enrol($this->course, 'teacher')->id;
+        $other = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $mine = $gen->create_group(['courseid' => $this->course->id]);
+        $theirs = $gen->create_group(['courseid' => $this->course->id]);
+        $gen->create_group_member(['groupid' => $mine->id, 'userid' => $teacher]);
+        $gen->create_group_member(['groupid' => $mine->id, 'userid' => $this->student->id]);
+        $gen->create_group_member(['groupid' => $theirs->id, 'userid' => $other]);
+        $time = $this->submit($cmid, (int)$this->student->id);
+        $othertime = $this->submit($cmid, $other);
+
+        [, $result] = $this->write($teacher, 'mcp4ccs_rubric_grade', $this->grade_args($cmid, (int)$this->student->id, $time));
+        $this->assertSame('70.00', $result['grade']);
+        $this->assert_call_fails(
+            'permission_denied',
+            $teacher,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, $other, $othertime),
+            'write'
+        );
+        $this->assertFalse($this->assign($cmid)->get_user_grade($other, false));
     }
 }
