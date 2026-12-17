@@ -101,11 +101,9 @@ final class wiki_pages {
     public static function page(stdClass $wiki, int $pageid): stdClass {
         $page = wiki_get_page($pageid);
         $subwiki = $page ? wiki_get_subwiki($page->subwikiid) : null;
-        if (!$page || !$subwiki || (int)$subwiki->wikiid !== (int)$wiki->id) {
+        if (!$page || !$subwiki || (int)$subwiki->wikiid !== (int)$wiki->id || !wiki_user_can_view($subwiki, $wiki)) {
+            // One error for all cases: the caller must not learn that an inaccessible page exists.
             throw new api_exception('not_found', 404);
-        }
-        if (!wiki_user_can_view($subwiki, $wiki)) {
-            throw new api_exception('permission_denied', 403);
         }
         if ($page->timerendered + WIKI_REFRESH_CACHE_TIME < time() && ($content = wiki_refresh_cachedcontent($page))) {
             $page = $content['page'];

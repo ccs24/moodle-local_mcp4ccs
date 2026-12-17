@@ -23,7 +23,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once(__DIR__ . '/mcp_testcase.php');
 
 /**
- * Separate groups: content of group A must not reach a student of group B.
+ * Separate groups: content of group A must not reach a user of group B who has no access to all groups.
  *
  * @package   local_mcp4ccs
  * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
@@ -60,8 +60,8 @@ final class group_isolation_test extends mcp_testcase {
         $this->course = $gen->create_course(['groupmode' => NOGROUPS, 'groupmodeforce' => 0]);
         $this->groupa = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Grupa A']);
         $this->groupb = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Grupa B']);
-        $this->studenta = (int)$gen->create_and_enrol($this->course, 'student')->id;
-        $this->studentb = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $this->studenta = (int)$this->create_reader($this->course)->id;
+        $this->studentb = (int)$this->create_reader($this->course)->id;
         $gen->create_group_member(['groupid' => $this->groupa->id, 'userid' => $this->studenta]);
         $gen->create_group_member(['groupid' => $this->groupb->id, 'userid' => $this->studentb]);
     }
@@ -112,11 +112,12 @@ final class group_isolation_test extends mcp_testcase {
         $read = $this->call($this->studenta, 'mcp4ccs_data_read', ['cmid' => $cmid, 'recordid' => $onlya]);
         $this->assertSame('Wpis grupy A', $read['entry']['fields']->Firma);
 
-        $this->assert_call_fails(
-            'permission_denied',
+        $this->assert_same_failure(
+            'not_found',
             $this->studentb,
             'mcp4ccs_data_read',
-            ['cmid' => $cmid, 'recordid' => $onlya]
+            ['cmid' => $cmid, 'recordid' => $onlya],
+            ['cmid' => $cmid, 'recordid' => $onlya + 1000]
         );
     }
 
@@ -154,7 +155,8 @@ final class group_isolation_test extends mcp_testcase {
 
         $listb = $this->call($this->studentb, 'mcp4ccs_wiki_list', ['cmid' => $cmid]);
         $this->assertSame([], $listb['subwikis']);
-        $this->assert_call_fails('permission_denied', $this->studentb, 'mcp4ccs_wiki_read', $args);
+        $missing = ['pageid' => $args['pageid'] + 1000] + $args;
+        $this->assert_same_failure('not_found', $this->studentb, 'mcp4ccs_wiki_read', $args, $missing);
     }
 
     /**
@@ -166,7 +168,7 @@ final class group_isolation_test extends mcp_testcase {
     public function test_data_activity_group_mode_with_several_entries(): void {
         $this->setAdminUser();
         $gen = $this->getDataGenerator();
-        $nogroup = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $nogroup = (int)$this->create_reader($this->course)->id;
         $data = $gen->create_module('data', ['course' => $this->course->id, 'groupmode' => SEPARATEGROUPS,
             'groupingid' => 0]);
         $datagen = $gen->get_plugin_generator('mod_data');
@@ -193,19 +195,19 @@ final class group_isolation_test extends mcp_testcase {
             $this->assertSame(0, $search['total']);
 
             $args = ['cmid' => $cmid, 'recordid' => $onlya];
-            $this->assert_call_fails('permission_denied', $userid, 'mcp4ccs_data_read', $args);
+            $this->assert_call_fails('not_found', $userid, 'mcp4ccs_data_read', $args);
         }
     }
 
     /**
-     * The local_mcp forum tools allowed for participants by default do not return group A discussions to others.
+     * The local_mcp forum tools do not return group A discussions to others.
      *
      * @return void
      */
-    public function test_allowed_forum_tools_hide_other_group(): void {
+    public function test_forum_tools_hide_other_group(): void {
         $this->setAdminUser();
         $gen = $this->getDataGenerator();
-        $nogroup = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $nogroup = (int)$this->create_reader($this->course)->id;
         $forum = $gen->create_module('forum', ['course' => $this->course->id, 'groupmode' => SEPARATEGROUPS]);
         $forumgen = $gen->get_plugin_generator('mod_forum');
         $record = ['course' => $this->course->id, 'forum' => $forum->id, 'userid' => $this->studenta];
@@ -225,5 +227,20 @@ final class group_isolation_test extends mcp_testcase {
             $this->assertSame([(int)$common->id], array_column($list['discussions'], 'id'));
             $this->assert_call_fails('permission_denied', $userid, 'forum_get_posts', $postargs);
         }
+    }
+
+    /**
+     * A real non-editing teacher of group B has no access to all groups and does not get the group A entry.
+     *
+     * @return void
+     */
+    public function test_non_editing_teacher_is_limited_to_own_group(): void {
+        [$cmid, $common, $onlya] = $this->database();
+        $teacher = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'teacher')->id;
+        $this->getDataGenerator()->create_group_member(['groupid' => $this->groupb->id, 'userid' => $teacher]);
+
+        $list = $this->call($teacher, 'mcp4ccs_data_list', ['cmid' => $cmid]);
+        $this->assertSame([$common], array_column($list['entries'], 'recordid'));
+        $this->assert_call_fails('not_found', $teacher, 'mcp4ccs_data_read', ['cmid' => $cmid, 'recordid' => $onlya]);
     }
 }
