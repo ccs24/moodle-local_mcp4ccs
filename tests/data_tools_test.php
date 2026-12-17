@@ -48,8 +48,8 @@ final class data_tools_test extends mcp_testcase {
         parent::setUp();
         $gen = $this->getDataGenerator();
         $this->course = $gen->create_course();
-        $this->student = $gen->create_and_enrol($this->course, 'student');
-        $this->author = $gen->create_and_enrol($this->course, 'student', ['firstname' => 'Zofia', 'lastname' => 'Autorska']);
+        $this->student = $this->create_reader($this->course);
+        $this->author = $this->create_reader($this->course, ['firstname' => 'Zofia', 'lastname' => 'Autorska']);
     }
 
     /**
@@ -124,11 +124,12 @@ final class data_tools_test extends mcp_testcase {
 
         $list = $this->call((int)$this->student->id, 'mcp4ccs_data_list', ['cmid' => (int)$this->data->cmid]);
         $this->assertSame([$approved], array_column($list['entries'], 'recordid'));
-        $this->assert_call_fails(
-            'permission_denied',
+        $this->assert_same_failure(
+            'not_found',
             (int)$this->student->id,
             'mcp4ccs_data_read',
-            ['cmid' => (int)$this->data->cmid, 'recordid' => $pending]
+            ['cmid' => (int)$this->data->cmid, 'recordid' => $pending],
+            ['cmid' => (int)$this->data->cmid, 'recordid' => $pending + 1000]
         );
         // The author sees their own pending entry.
         $own = $this->call((int)$this->author->id, 'mcp4ccs_data_read', ['cmid' => (int)$this->data->cmid, 'recordid' => $pending]);
@@ -141,11 +142,12 @@ final class data_tools_test extends mcp_testcase {
 
         $list = $this->call((int)$this->student->id, 'mcp4ccs_data_list', ['cmid' => (int)$this->data->cmid]);
         $this->assertSame([], $list['entries']);
-        $this->assert_call_fails(
-            'permission_denied',
+        $this->assert_same_failure(
+            'not_found',
             (int)$this->student->id,
             'mcp4ccs_data_read',
-            ['cmid' => (int)$this->data->cmid, 'recordid' => $other]
+            ['cmid' => (int)$this->data->cmid, 'recordid' => $other],
+            ['cmid' => (int)$this->data->cmid, 'recordid' => $other + 1000]
         );
 
         $this->entry($this->student, 'Moja');

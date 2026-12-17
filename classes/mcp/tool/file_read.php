@@ -33,6 +33,7 @@ use local_mcp4ccs\extract\result;
 use local_mcp4ccs\local\content_access;
 use local_mcp4ccs\local\file_source;
 use local_mcp4ccs\local\fileid;
+use local_mcp4ccs\mcp\access_policy;
 
 /**
  * Reads the text of a course file, paginated, with [Page n] / [Slide n] / [Sheet name] markers.
@@ -94,16 +95,29 @@ final class file_read extends base_tool {
     }
 
     /**
-     * Activity context of the file. Invalid or forged ids are reported as not found.
+     * Activity context of the file.
+     *
+     * Invalid ids and ids of files in activities the caller cannot read get the same error. The check is made
+     * here because local_mcp would otherwise answer permission_denied for an existing activity. The current
+     * user is the token owner, set by local_mcp. Callers without trainer access are always denied.
      *
      * @param array $arguments Arguments.
      * @return context
      * @throws api_exception
      */
     public function resolve_context(array $arguments): context {
+        global $USER;
+        if (!(new access_policy())->is_trainer((int)$USER->id)) {
+            throw new api_exception('permission_denied', 403);
+        }
         $data = fileid::decode((string)$arguments['fileid']);
         $context = $data ? context::instance_by_id($data['contextid'], IGNORE_MISSING) : false;
         if (!$context || $context->contextlevel != CONTEXT_MODULE) {
+            throw new api_exception('not_found', 404);
+        }
+        try {
+            content_access::require_cm((int)$context->instanceid, (int)$USER->id);
+        } catch (api_exception $denied) {
             throw new api_exception('not_found', 404);
         }
         return $context;

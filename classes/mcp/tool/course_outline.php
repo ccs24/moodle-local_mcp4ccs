@@ -31,12 +31,11 @@ use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
 use local_mcp4ccs\local\text;
 use local_mcp4ccs\local\content_access;
-use local_mcp4ccs\mcp\access_policy;
 use section_info;
 use stdClass;
 
 /**
- * The course as a participant sees it: sections, activities, their descriptions and label text.
+ * The course as the user sees it: sections, activities, their descriptions and label text.
  */
 final class course_outline extends base_tool {
     /** @var array<string, string> Module name => tool that reads its content (takes cmid). */
@@ -52,7 +51,12 @@ final class course_outline extends base_tool {
         'data' => 'mcp4ccs_data_list',
         'glossary' => 'mcp4ccs_glossary_read',
         'wiki' => 'mcp4ccs_wiki_list',
+        'quiz' => 'get_quiz',
+        'lesson' => 'lesson_get_navigation',
     ];
+
+    /** @var array<string, string> Module name => capability its read tool needs beyond viewing the activity. */
+    private const READ_TOOL_CAPABILITIES = ['lesson' => 'mod/lesson:edit'];
 
     /** @var int Default number of top-level sections per response. */
     private const DEFAULT_LIMIT = 50;
@@ -72,7 +76,7 @@ final class course_outline extends base_tool {
      * @return string
      */
     public function get_title(): string {
-        return 'Course: outline for participants';
+        return 'Course: outline';
     }
 
     /**
@@ -84,7 +88,7 @@ final class course_outline extends base_tool {
         return 'Use first to understand a course: returns its sections with summaries and the activities the user '
             . 'can access (name, type, cmid, description as text, label text). Activities that are still locked '
             . 'appear with available=false and the unlock condition. Where an activity has readable content, '
-            . 'read_with names a tool available to the user to call with its cmid. Paginated by sections (offset, limit).';
+            . 'read_with names the tool to call with its cmid. Paginated by sections (offset, limit).';
     }
 
     /**
@@ -239,10 +243,10 @@ final class course_outline extends base_tool {
             return $item;
         }
         $tool = self::READ_TOOLS[$cm->modname] ?? null;
-        // Restricted users get hints only for tools they can see; for others tool_visible() is always true.
+        $capability = self::READ_TOOL_CAPABILITIES[$cm->modname] ?? null;
         if (
             $tool !== null && content_access::can_read($cm, $userid)
-                && (new access_policy())->tool_visible($userid, $tool, false)
+                && ($capability === null || has_capability($capability, $cm->context, $userid))
         ) {
             $item['read_with'] = ['tool' => $tool, 'arguments' => ['cmid' => (int)$cm->id]];
         }

@@ -38,8 +38,8 @@ final class content_access {
     /**
      * Whether the user may read the activity content through MCP.
      *
-     * Requires: course access, activity available to the user, readcontent and the module view capability
-     * in the activity context.
+     * Requires: trainer access to the course, activity available to the user, readcontent and the module view
+     * capability in the activity context.
      *
      * @param cm_info $cm Activity, from get_fast_modinfo() for this user.
      * @param int $userid User id.
@@ -49,7 +49,10 @@ final class content_access {
         if (!$cm->uservisible || $cm->deletioninprogress) {
             return false;
         }
-        if (!has_capability(self::READ_CAPABILITY, $cm->context, $userid)) {
+        if (
+            !(new trainer_access())->in_course((int)$cm->course, $userid)
+                || !has_capability(self::READ_CAPABILITY, $cm->context, $userid)
+        ) {
             return false;
         }
         $viewcap = 'mod/' . $cm->modname . ':view';
@@ -75,7 +78,7 @@ final class content_access {
     }
 
     /**
-     * Require that the user can enter the course (enrolled, or viewing with a capability).
+     * Require that the user is a trainer in the course and can enter it (enrolled, or viewing with a capability).
      *
      * @param stdClass $course Course record.
      * @param int $userid User id.
@@ -83,7 +86,7 @@ final class content_access {
      * @throws api_exception
      */
     public static function require_course(stdClass $course, int $userid): void {
-        if (!can_access_course($course, $userid, '', true)) {
+        if (!(new trainer_access())->in_course((int)$course->id, $userid) || !can_access_course($course, $userid, '', true)) {
             throw new api_exception('permission_denied', 403);
         }
     }

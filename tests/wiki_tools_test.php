@@ -55,7 +55,7 @@ final class wiki_tools_test extends mcp_testcase {
     }
 
     public function test_collaborative_list_and_read(): void {
-        $student = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        $student = (int)$this->create_reader($this->course)->id;
         $wiki = $this->wiki('collaborative');
         $wikigen = $this->getDataGenerator()->get_plugin_generator('mod_wiki');
         $first = $wikigen->create_first_page($wiki, ['content' => '<p>Strona <b>startowa</b> zespołu</p>']);
@@ -79,7 +79,7 @@ final class wiki_tools_test extends mcp_testcase {
 
     public function test_separate_groups(): void {
         $gen = $this->getDataGenerator();
-        $student = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $student = (int)$this->create_reader($this->course)->id;
         $groupa = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Zespół A']);
         $groupb = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Zespół B']);
         $gen->create_group_member(['groupid' => $groupa->id, 'userid' => $student]);
@@ -91,18 +91,19 @@ final class wiki_tools_test extends mcp_testcase {
         $list = $this->call($student, 'mcp4ccs_wiki_list', ['cmid' => (int)$wiki->cmid]);
         $this->assertSame(['Zespół A'], array_column($list['subwikis'], 'group'));
         $this->assertSame(['Strona A'], array_column($list['subwikis'][0]['pages'], 'title'));
-        $this->assert_call_fails(
-            'permission_denied',
+        $this->assert_same_failure(
+            'not_found',
             $student,
             'mcp4ccs_wiki_read',
-            ['cmid' => (int)$wiki->cmid, 'pageid' => (int)$pageb->id]
+            ['cmid' => (int)$wiki->cmid, 'pageid' => (int)$pageb->id],
+            ['cmid' => (int)$wiki->cmid, 'pageid' => (int)$pageb->id + 1000]
         );
     }
 
     public function test_individual_wiki(): void {
         $gen = $this->getDataGenerator();
-        $student = (int)$gen->create_and_enrol($this->course, 'student')->id;
-        $other = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $student = (int)$this->create_reader($this->course)->id;
+        $other = (int)$this->create_reader($this->course)->id;
         $wiki = $this->wiki('individual');
         $wikigen = $gen->get_plugin_generator('mod_wiki');
         $wikigen->create_page($wiki, ['title' => 'Moje notatki', 'userid' => $student]);
@@ -111,17 +112,18 @@ final class wiki_tools_test extends mcp_testcase {
         $list = $this->call($student, 'mcp4ccs_wiki_list', ['cmid' => (int)$wiki->cmid]);
         $this->assertSame(['self'], array_column($list['subwikis'], 'owner'));
         $this->assertSame(['Moje notatki'], array_column($list['subwikis'][0]['pages'], 'title'));
-        $this->assert_call_fails(
-            'permission_denied',
+        $this->assert_same_failure(
+            'not_found',
             $student,
             'mcp4ccs_wiki_read',
-            ['cmid' => (int)$wiki->cmid, 'pageid' => (int)$foreign->id]
+            ['cmid' => (int)$wiki->cmid, 'pageid' => (int)$foreign->id],
+            ['cmid' => (int)$wiki->cmid, 'pageid' => (int)$foreign->id + 1000]
         );
     }
 
     public function test_access_checks(): void {
         global $DB;
-        $student = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        $student = (int)$this->create_reader($this->course)->id;
         $wiki = $this->wiki('collaborative');
         $page = $this->getDataGenerator()->get_plugin_generator('mod_wiki')->create_first_page($wiki);
         $cmid = (int)$wiki->cmid;

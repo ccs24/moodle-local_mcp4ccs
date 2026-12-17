@@ -25,7 +25,7 @@
 namespace local_mcp4ccs\privacy;
 
 /**
- * The plugin stores no personal data; it only reads course content on behalf of local_mcp.
+ * The plugin stores no personal data; it only reads and changes Moodle content on behalf of local_mcp.
  */
 class provider implements \core_privacy\local\metadata\null_provider {
     /**

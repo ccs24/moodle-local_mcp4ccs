@@ -42,8 +42,8 @@ final class glossary_read_test extends mcp_testcase {
         parent::setUp();
         $gen = $this->getDataGenerator();
         $this->course = $gen->create_course();
-        $this->student = (int)$gen->create_and_enrol($this->course, 'student')->id;
-        $author = $gen->create_and_enrol($this->course, 'student', ['firstname' => 'Ewa', 'lastname' => 'Autorka']);
+        $this->student = (int)$this->create_reader($this->course)->id;
+        $author = $this->create_reader($this->course, ['firstname' => 'Ewa', 'lastname' => 'Autorka']);
         $this->setAdminUser();
         $this->glossary = $gen->create_module('glossary', ['course' => $this->course->id, 'name' => 'Słownik CCS']);
         $glossarygen = $gen->get_plugin_generator('mod_glossary');

@@ -110,21 +110,29 @@ final class data_entries {
     public static function record(cm_info $cm, stdClass $data, int $recordid, int $userid): stdClass {
         global $DB;
         $record = $DB->get_record('data_records', ['id' => $recordid, 'dataid' => $data->id]);
-        if (!$record) {
+        if (!$record || !self::can_view($cm, $data, $record, $userid)) {
+            // One error for both cases: the caller must not learn that an inaccessible entry exists.
             throw new api_exception('not_found', 404);
         }
+        return $record;
+    }
+
+    /**
+     * Whether the user may view an entry: approval, group mode and required entries.
+     *
+     * @param cm_info $cm Activity.
+     * @param stdClass $data Database.
+     * @param stdClass $record Entry.
+     * @param int $userid User.
+     * @return bool
+     */
+    private static function can_view(cm_info $cm, stdClass $data, stdClass $record, int $userid): bool {
         $canmanage = self::can_manage($cm, $userid);
         $group = groups_get_activity_groupmode($cm) ? (int)groups_get_activity_group($cm) : 0;
         $visible = data_can_view_record($data, $record, $group, $canmanage)
             && (!$record->groupid || groups_group_visible($record->groupid, $cm->get_course(), $cm));
         $own = (int)$record->userid === $userid;
-        if ($visible && !$own && data_get_entries_left_to_view($data, data_numentries($data, $userid), $canmanage)) {
-            $visible = false;
-        }
-        if (!$visible) {
-            throw new api_exception('permission_denied', 403);
-        }
-        return $record;
+        return $visible && ($own || !data_get_entries_left_to_view($data, data_numentries($data, $userid), $canmanage));
     }
 
     /**

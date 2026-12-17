@@ -43,7 +43,7 @@ final class h5p_read_test extends mcp_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->course = $this->getDataGenerator()->create_course();
-        $this->student = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        $this->student = (int)$this->create_reader($this->course)->id;
     }
 
     /**

@@ -44,7 +44,7 @@ final class file_tools_test extends mcp_testcase {
     protected function setUp(): void {
         parent::setUp();
         $this->course = $this->getDataGenerator()->create_course();
-        $this->student = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        $this->student = (int)$this->create_reader($this->course)->id;
     }
 
     /**
@@ -187,9 +187,35 @@ final class file_tools_test extends mcp_testcase {
         // Valid id for a file outside the exposed areas.
         $submission = $this->add_file((int)$resource->cmid, 'mod_resource', 'intro', 'x.txt', 'x');
         $this->assert_call_fails('not_found', $this->student, 'mcp4ccs_file_read', ['fileid' => fileid::encode($submission)]);
-        // Valid id in a course the user is not enrolled in.
-        $other = $this->getDataGenerator()->create_user();
-        $this->assert_call_fails('permission_denied', (int)$other->id, 'mcp4ccs_file_read', ['fileid' => $fileid]);
+        // A caller without trainer access is denied whatever the id is.
+        $other = (int)$this->getDataGenerator()->create_user()->id;
+        $this->assert_same_failure('permission_denied', $other, 'mcp4ccs_file_read', ['fileid' => $fileid], ['fileid' => 'x']);
+    }
+
+    public function test_missing_and_inaccessible_files_give_the_same_error(): void {
+        $resource = $this->resource('sample.pdf');
+        $hidden = $this->resource('sample.docx');
+        $admin = (int)get_admin()->id;
+        $id = fn($r) => $this->call($admin, 'mcp4ccs_file_list', ['cmid' => (int)$r->cmid])['files'][0]['fileid'];
+        $visibleid = $id($resource);
+        $hiddenid = $id($hidden);
+        set_coursemodule_visible($hidden->cmid, 0);
+        $removed = $this->add_file((int)$resource->cmid, 'mod_resource', 'content', 'usuniety.txt', 'x');
+        $removedid = fileid::encode($removed);
+        $removed->delete();
+
+        // Deleted file in a readable activity, file in a hidden activity, malformed id.
+        $this->assert_same_failure(
+            'not_found',
+            $this->student,
+            'mcp4ccs_file_read',
+            ['fileid' => $removedid],
+            ['fileid' => $hiddenid]
+        );
+        $this->assert_same_failure('not_found', $this->student, 'mcp4ccs_file_read', ['fileid' => $hiddenid], ['fileid' => 'x']);
+        // A trainer of another course.
+        $other = (int)$this->create_reader($this->getDataGenerator()->create_course())->id;
+        $this->assert_same_failure('not_found', $other, 'mcp4ccs_file_read', ['fileid' => $visibleid], ['fileid' => $removedid]);
     }
 
     public function test_hidden_activity_and_prohibited_readcontent(): void {
@@ -199,12 +225,12 @@ final class file_tools_test extends mcp_testcase {
 
         set_coursemodule_visible($resource->cmid, 0);
         $this->assert_call_fails('permission_denied', $this->student, 'mcp4ccs_file_list', ['cmid' => (int)$resource->cmid]);
-        $this->assert_call_fails('permission_denied', $this->student, 'mcp4ccs_file_read', ['fileid' => $fileid]);
+        $this->assert_call_fails('not_found', $this->student, 'mcp4ccs_file_read', ['fileid' => $fileid]);
 
         set_coursemodule_visible($resource->cmid, 1);
         $roleid = $DB->get_field('role', 'id', ['shortname' => 'student']);
         assign_capability('local/mcp4ccs:readcontent', CAP_PROHIBIT, $roleid, context_module::instance($resource->cmid)->id);
-        $this->assert_call_fails('permission_denied', $this->student, 'mcp4ccs_file_read', ['fileid' => $fileid]);
+        $this->assert_call_fails('not_found', $this->student, 'mcp4ccs_file_read', ['fileid' => $fileid]);
     }
 
     public function test_restricted_activity_is_denied(): void {

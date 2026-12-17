@@ -13,3 +13,5 @@
 - Po zakończeniu każdego etapu zapisz raport do ~/mcp4ccs/<ETAP>-wyniki.md (np. M1-wyniki.md):
   co zrobione, zmienione pliki, wyniki testów, odstępstwa od SPEC, otwarte pytania, propozycja następnego kroku.
   Raport ma być po polsku i zwięzły.
+- Każda zmiana `db/install.xml` (nowa tabela, pole, indeks) wymaga kroku w `db/upgrade.php` i podbicia wersji.
+  Sprawdzenie: `sudo -u www-data php admin/cli/check_database_schema.php` bez błędów dla `local_mcp4ccs`.

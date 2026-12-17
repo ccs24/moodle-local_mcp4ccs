@@ -41,7 +41,7 @@ final class course_outline_test extends mcp_testcase {
         set_config('enableavailability', 1);
         $gen = $this->getDataGenerator();
         $this->course = $gen->create_course(['numsections' => 3]);
-        $this->student = $gen->create_and_enrol($this->course, 'student');
+        $this->student = $this->create_reader($this->course);
     }
 
     /**
@@ -99,31 +99,51 @@ final class course_outline_test extends mcp_testcase {
             ['tool' => 'page_get_content', 'arguments' => ['cmid' => (int)$page->cmid]],
             $activities['Lekcja']['read_with']
         );
-        $this->assertArrayNotHasKey('read_with', $activities['Test']);
+        $this->assertSame('get_quiz', $activities['Test']['read_with']['tool']);
         $labels = array_values(array_filter($activities, fn($a) => $a['type'] === 'label'));
         $this->assertSame('Tekst etykiety', $labels[0]['text']);
     }
 
-    public function test_read_with_follows_policy_for_restricted_users_only(): void {
+    public function test_quiz_and_lesson_hints_work(): void {
+        $this->setAdminUser();
+        $gen = $this->getDataGenerator();
+        $gen->create_module('quiz', ['course' => $this->course->id, 'name' => 'Quiz']);
+        $gen->create_module('lesson', ['course' => $this->course->id, 'name' => 'Lekcja']);
+
+        foreach (['editingteacher' => ['get_quiz', 'lesson_get_navigation'], 'teacher' => ['get_quiz', null]] as $role => $tools) {
+            $userid = (int)$gen->create_and_enrol($this->course, $role)->id;
+            $outline = $this->call($userid, 'mcp4ccs_course_outline', ['courseid' => (int)$this->course->id]);
+            $activities = $this->activities($outline);
+            foreach (array_combine(['Quiz', 'Lekcja'], $tools) as $name => $tool) {
+                $hint = $activities[$name]['read_with'] ?? null;
+                $this->assertSame($tool, $hint['tool'] ?? null);
+                if ($hint) {
+                    $this->assertIsArray($this->call($userid, $hint['tool'], $hint['arguments']));
+                }
+            }
+        }
+    }
+
+    public function test_read_with_does_not_depend_on_removed_allow_list(): void {
         $this->setAdminUser();
         $gen = $this->getDataGenerator();
         $page = $gen->create_module('page', ['course' => $this->course->id, 'name' => 'Lekcja']);
         $resource = $gen->create_module('resource', ['course' => $this->course->id, 'name' => 'Plik']);
-        // Remove page_get_content from the participants' allow-list.
         set_config('allowedtools', 'book_list_chapters', 'local_mcp4ccs');
 
-        $activities = $this->activities($this->outline());
-        $this->assertArrayNotHasKey('read_with', $activities['Lekcja']);
-        $this->assertSame('mcp4ccs_file_list', $activities['Plik']['read_with']['tool']);
-
-        // An editing teacher is not restricted: hints are unchanged.
-        $teacher = (int)$gen->create_and_enrol($this->course, 'editingteacher')->id;
-        $outline = $this->call($teacher, 'mcp4ccs_course_outline', ['courseid' => (int)$this->course->id]);
-        $this->assertSame(
-            ['tool' => 'page_get_content', 'arguments' => ['cmid' => (int)$page->cmid]],
-            $this->activities($outline)['Lekcja']['read_with']
-        );
-        $this->assertSame((int)$resource->cmid, $this->activities($outline)['Plik']['read_with']['arguments']['cmid']);
+        $teacher = (int)$gen->create_and_enrol($this->course, 'teacher')->id;
+        foreach ([(int)$this->student->id, $teacher] as $userid) {
+            $outline = $this->call($userid, 'mcp4ccs_course_outline', ['courseid' => (int)$this->course->id]);
+            $activities = $this->activities($outline);
+            $this->assertSame(
+                ['tool' => 'page_get_content', 'arguments' => ['cmid' => (int)$page->cmid]],
+                $activities['Lekcja']['read_with']
+            );
+            $this->assertSame(
+                ['tool' => 'mcp4ccs_file_list', 'arguments' => ['cmid' => (int)$resource->cmid]],
+                $activities['Plik']['read_with']
+            );
+        }
     }
 
     public function test_hidden_and_prohibited_activities_are_omitted(): void {

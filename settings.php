@@ -28,13 +28,6 @@ if ($hassiteconfig) {
     $settings = new admin_settingpage('local_mcp4ccs', new lang_string('pluginname', 'local_mcp4ccs'));
     $ADMIN->add('localplugins', $settings);
 
-    $settings->add(new admin_setting_configtextarea(
-        'local_mcp4ccs/allowedtools',
-        new lang_string('allowedtools', 'local_mcp4ccs'),
-        new lang_string('allowedtools_desc', 'local_mcp4ccs'),
-        implode("\n", \local_mcp4ccs\mcp\access_policy::DEFAULT_ALLOWED_TOOLS)
-    ));
-
     $settings->add(new admin_setting_configexecutable(
         'local_mcp4ccs/pdftotextpath',
         new lang_string('pdftotextpath', 'local_mcp4ccs'),
@@ -56,5 +49,15 @@ if ($hassiteconfig) {
         new lang_string('extracttimeout_desc', 'local_mcp4ccs'),
         30,
         PARAM_INT
+    ));
+
+    $settings->add(new admin_setting_configtextarea(
+        'local_mcp4ccs/hiddentools',
+        new lang_string('hiddentools', 'local_mcp4ccs'),
+        new lang_string('hiddentools_desc', 'local_mcp4ccs'),
+        \local_mcp4ccs\local\hidden_tools::default_setting(),
+        PARAM_RAW_TRIMMED,
+        60,
+        15
     ));
 }
