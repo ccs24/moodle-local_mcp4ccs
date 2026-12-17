@@ -26,6 +26,7 @@ namespace local_mcp4ccs\mcp;
 
 use local_mcp\extension\read_provider_interface;
 use local_mcp\extension\write_provider_interface;
+use local_mcp4ccs\mcp\tool\course_create;
 use local_mcp4ccs\mcp\tool\course_outline;
 use local_mcp4ccs\mcp\tool\file_list;
 use local_mcp4ccs\mcp\tool\data_list;
@@ -70,6 +71,7 @@ final class provider implements read_provider_interface, write_provider_interfac
      */
     public function get_write_tools(): array {
         return [
+            new course_create(),
         ];
     }
 }
