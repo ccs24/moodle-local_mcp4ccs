@@ -33,6 +33,7 @@ use local_mcp4ccs\mcp\tool\file_read;
 use local_mcp4ccs\mcp\tool\glossary_read;
 use local_mcp4ccs\mcp\tool\h5p_read;
 use local_mcp4ccs\mcp\tool\recording_read;
+use local_mcp4ccs\mcp\tool\whoami;
 use local_mcp4ccs\mcp\tool\wiki_list;
 use local_mcp4ccs\mcp\tool\wiki_read;
 
@@ -47,6 +48,7 @@ final class provider implements read_provider_interface {
      */
     public function get_read_tools(): array {
         return [
+            new whoami(),
             new course_outline(),
             new file_list(),
             new file_read(),
