@@ -24,29 +24,35 @@
 
 namespace local_mcp4ccs\mcp;
 
-use cache;
-use cache_store;
 use context;
-use context_system;
+use context_course;
+use context_module;
 use local_mcp\exception\api_exception;
 use local_mcp\extension\access_policy_interface;
-use local_mcp4ccs\local\content_access;
+use local_mcp4ccs\local\trainer_access;
 use local_mcp4ccs\mcp\tool\whoami;
-use Throwable;
 
 /**
- * MCP is for trainers: they see and call every tool, everybody else only mcp4ccs_whoami.
+ * MCP is for trainers, and only in the courses they train in.
  *
- * A trainer is a site admin, a holder of local/mcp4ccs:fullmcp in the system context, or a user with
- * local/mcp4ccs:read in at least one course (also through a category role). What a trainer can do in a
- * given course is decided by the Moodle capabilities local_mcp checks on every call, and by
- * content_access for the tools of this plugin. The policy only ever removes access.
- *
- * Failure handling: an error while checking admin or fullmcp counts as "no"; an error while looking for
- * a course with local/mcp4ccs:read makes the user a non-trainer. Admins and fullmcp holders are therefore
- * never blocked by a failure in the course check, and everybody else fails closed.
+ * Trainers (see trainer_access) see every tool; everybody else only mcp4ccs_whoami. A call that concerns a
+ * course also requires trainer status in that course, for the tools of every plugin. Calls in the system,
+ * category or user context are left to the Moodle capabilities local_mcp checks on every call. The policy
+ * only ever removes access, and never from users with full access.
  */
 class access_policy implements access_policy_interface {
+    /** @var trainer_access Trainer status. */
+    private trainer_access $access;
+
+    /**
+     * Constructor.
+     *
+     * @param trainer_access|null $access Trainer status, replaceable in tests.
+     */
+    public function __construct(?trainer_access $access = null) {
+        $this->access = $access ?? new trainer_access();
+    }
+
     /**
      * Whether a tool appears in tools/list for the user.
      *
@@ -60,7 +66,7 @@ class access_policy implements access_policy_interface {
     }
 
     /**
-     * Deny invocation of tools that are hidden from the user.
+     * Deny tools hidden from the user and calls that concern a course where the user is not a trainer.
      *
      * @param int $userid User id.
      * @param string $tool Tool name.
@@ -74,32 +80,24 @@ class access_policy implements access_policy_interface {
         if (!$this->tool_visible($userid, $tool, $write)) {
             throw new api_exception('permission_denied', 403);
         }
+        if ($this->access->has_full_access($userid)) {
+            return;
+        }
+        foreach (self::courses($context, $args) as $courseid) {
+            if (!$this->access->in_course($courseid, $userid)) {
+                throw new api_exception('permission_denied', 403);
+            }
+        }
     }
 
     /**
-     * Whether the user is a trainer, see the class description. Cached for the request.
+     * Whether the user is a trainer in at least one course or has full access.
      *
      * @param int $userid User id.
      * @return bool
      */
     public function is_trainer(int $userid): bool {
-        $cache = self::cache();
-        $cached = $cache->get($userid);
-        if ($cached !== false) {
-            return (bool)$cached['trainer'];
-        }
-        $trainer = $this->compute_trainer($userid);
-        $cache->set($userid, ['trainer' => $trainer]);
-        return $trainer;
-    }
-
-    /**
-     * Forget cached decisions (tests, role changes within one request).
-     *
-     * @return void
-     */
-    public static function reset_cache(): void {
-        self::cache()->purge();
+        return $this->access->anywhere($userid);
     }
 
     /**
@@ -114,95 +112,41 @@ class access_policy implements access_policy_interface {
     }
 
     /**
-     * Whether the user holds local/mcp4ccs:read in at least one course. Throws on failure.
+     * Courses a call concerns: the one the resolved context belongs to, and those named in the arguments.
      *
-     * @param int $userid User id.
-     * @return bool
-     */
-    protected function can_read_any_course(int $userid): bool {
-        return (bool)get_user_capability_course(content_access::COURSE_CAPABILITY, $userid, false, '', '', 1);
-    }
-
-    /**
-     * Whether the user is a site admin. Throws on failure.
+     * The arguments matter for tools that touch a second course, e.g. copy_activity_images resolves the
+     * destination and takes the source as sourcecmid. Ids that do not exist are left to the tool to report.
      *
-     * @param int $userid User id.
-     * @return bool
+     * @param context $context Resolved tool context.
+     * @param array $args Tool arguments.
+     * @return int[]
      */
-    protected function is_admin(int $userid): bool {
-        return is_siteadmin($userid);
-    }
-
-    /**
-     * Whether the user holds local/mcp4ccs:fullmcp in the system context. Throws on failure.
-     *
-     * @param int $userid User id.
-     * @return bool
-     */
-    protected function has_fullmcp(int $userid): bool {
-        return has_capability('local/mcp4ccs:fullmcp', context_system::instance(), $userid);
-    }
-
-    /**
-     * Determine trainer status with the failure rules described on the class.
-     *
-     * @param int $userid User id.
-     * @return bool
-     */
-    private function compute_trainer(int $userid): bool {
-        return $this->safe_check('is_admin', $userid)
-            || $this->safe_check('has_fullmcp', $userid)
-            || $this->safe_check('can_read_any_course', $userid);
-    }
-
-    /**
-     * Run a privilege check, treating failures as "not privileged".
-     *
-     * @param string $method Check method name.
-     * @param int $userid User id.
-     * @return bool
-     */
-    private function safe_check(string $method, int $userid): bool {
-        try {
-            return (bool)$this->$method($userid);
-        } catch (Throwable $failure) {
-            $this->report($method, $userid, $failure);
-            return false;
+    private static function courses(context $context, array $args): array {
+        $contexts = [$context];
+        foreach ($args as $name => $value) {
+            if (!preg_match('/(courseid|contextid|cmids?)$/', (string)$name)) {
+                continue;
+            }
+            foreach ((array)$value as $id) {
+                if (!is_int($id) || $id <= 0) {
+                    continue;
+                }
+                $contexts[] = match (true) {
+                    str_ends_with($name, 'contextid') => context::instance_by_id($id, IGNORE_MISSING),
+                    // The site course as an argument means the whole site: get_course resolves the system context.
+                    str_ends_with($name, 'courseid') => $id === (int)SITEID ? false
+                        : context_course::instance($id, IGNORE_MISSING),
+                    default => context_module::instance($id, IGNORE_MISSING),
+                };
+            }
         }
-    }
-
-    /**
-     * Log a failed check without the exception message.
-     *
-     * @param string $check Failed check.
-     * @param int $userid User id.
-     * @param Throwable $failure Failure.
-     * @return void
-     */
-    private function report(string $check, int $userid, Throwable $failure): void {
-        try {
-            \local_mcp\diagnostics::event('mcp4ccs_policy_check_failed', [
-                'check' => $check, 'userid' => $userid, 'error_class' => get_class($failure),
-                'file' => basename($failure->getFile()), 'line' => $failure->getLine(),
-            ], 'ERROR');
-        } catch (Throwable $ignored) {
-            // Logging must never change the policy decision.
-            unset($ignored);
+        $courses = [];
+        foreach (array_filter($contexts) as $item) {
+            $course = $item->get_course_context(false);
+            if ($course) {
+                $courses[(int)$course->instanceid] = (int)$course->instanceid;
+            }
         }
-    }
-
-    /**
-     * Request cache of decisions; purged automatically between PHPUnit tests.
-     *
-     * @return \core_cache\cache
-     */
-    private static function cache() {
-        return cache::make_from_params(
-            cache_store::MODE_REQUEST,
-            'local_mcp4ccs',
-            'trainer',
-            [],
-            ['simplekeys' => true, 'simpledata' => false]
-        );
+        return array_values($courses);
     }
 }

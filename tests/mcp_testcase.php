@@ -22,7 +22,7 @@ use context_system;
 use local_mcp\exception\api_exception;
 use local_mcp\protocol\mcp_server;
 use local_mcp\security\authenticated_identity;
-use local_mcp4ccs\mcp\access_policy;
+use local_mcp4ccs\local\trainer_access;
 use ReflectionMethod;
 use stdClass;
 
@@ -35,14 +35,14 @@ use stdClass;
  */
 abstract class mcp_testcase extends advanced_testcase {
     /**
-     * Reset the policy cache before each test.
+     * Reset the trainer status cache before each test.
      *
      * @return void
      */
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
-        access_policy::reset_cache();
+        trainer_access::reset_cache();
     }
 
     /**

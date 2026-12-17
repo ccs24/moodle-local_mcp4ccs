@@ -20,6 +20,7 @@ use context_course;
 use context_system;
 use local_mcp\exception\api_exception;
 use local_mcp\extension\manager;
+use local_mcp4ccs\local\trainer_access;
 use local_mcp4ccs\mcp\access_policy;
 
 defined('MOODLE_INTERNAL') || die();
@@ -33,6 +34,7 @@ require_once(__DIR__ . '/mcp_testcase.php');
  * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \local_mcp4ccs\mcp\access_policy
+ * @covers    \local_mcp4ccs\local\trainer_access
  */
 final class access_policy_test extends mcp_testcase {
     /** @var \stdClass */
@@ -44,22 +46,33 @@ final class access_policy_test extends mcp_testcase {
     }
 
     /**
-     * Policy whose search for a course with local/mcp4ccs:read always fails.
+     * Policy whose course checks always fail.
      *
      * @return access_policy
      */
     private function failing_policy(): access_policy {
-        return new class extends access_policy {
+        return new access_policy(new class extends trainer_access {
             /**
              * Simulated failure.
              *
              * @param int $userid User.
              * @return bool
              */
-            protected function can_read_any_course(int $userid): bool {
+            protected function trains_any_course(int $userid): bool {
                 throw new \dml_read_exception('simulated');
             }
-        };
+
+            /**
+             * Simulated failure.
+             *
+             * @param int $userid User.
+             * @param int $courseid Course.
+             * @return bool
+             */
+            protected function trains_course(int $userid, int $courseid): bool {
+                throw new \dml_read_exception('simulated');
+            }
+        });
     }
 
     /**
@@ -147,40 +160,125 @@ final class access_policy_test extends mcp_testcase {
         );
     }
 
-    public function test_trainer_in_one_course_is_student_in_another(): void {
+    public function test_trainer_gets_no_tool_in_a_course_where_they_are_a_student(): void {
         $gen = $this->getDataGenerator();
         $other = $gen->create_course();
         $user = (int)$gen->create_and_enrol($this->course, 'editingteacher')->id;
         $gen->enrol_user($user, $other->id, 'student');
         $this->setAdminUser();
-        $resource = $gen->create_module('resource', ['course' => $other->id]);
 
-        foreach (['mcp4ccs_file_list', 'mcp4ccs_course_outline'] as $tool) {
-            $this->assertIsArray($this->call($user, $tool, ['courseid' => (int)$this->course->id]));
-            $this->assert_call_fails('permission_denied', $user, $tool, ['courseid' => (int)$other->id]);
+        foreach ([[$this->course, true], [$other, false]] as [$course, $allowed]) {
+            $page = $gen->create_module('page', ['course' => $course->id, 'content' => 'Treść']);
+            $forum = $gen->create_module('forum', ['course' => $course->id]);
+            $discussion = $gen->get_plugin_generator('mod_forum')->create_discussion(
+                ['course' => $course->id, 'forum' => $forum->id, 'userid' => $user]
+            );
+            $calls = [
+                ['page_get_content', ['cmid' => (int)$page->cmid], 'read'],
+                ['forum_get_posts', ['discussionid' => (int)$discussion->id], 'read'],
+                ['mcp4ccs_course_outline', ['courseid' => (int)$course->id], 'read'],
+                ['mcp4ccs_file_list', ['cmid' => (int)$page->cmid], 'read'],
+                ['forum_reply_to_post', ['postid' => (int)$discussion->firstpost, 'message' => 'x'], 'write'],
+            ];
+            foreach ($calls as [$tool, $args, $side]) {
+                if ($allowed) {
+                    $this->assertIsArray($this->call($user, $tool, $args, $side), $tool);
+                } else {
+                    $this->assert_call_fails('permission_denied', $user, $tool, $args, $side);
+                }
+            }
+            $this->assertSame(1, $this->count_posts((int)$discussion->id));
         }
-        $this->assert_call_fails('permission_denied', $user, 'mcp4ccs_file_list', ['cmid' => (int)$resource->cmid]);
     }
 
-    public function test_category_role_makes_a_trainer(): void {
+    public function test_trainer_is_denied_in_a_course_they_are_not_enrolled_in(): void {
+        $user = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher')->id;
+        $other = $this->getDataGenerator()->create_course();
+        $context = context_course::instance($other->id);
+        $this->assert_denied($user, 'get_course_contents', $context, ['courseid' => (int)$other->id]);
+    }
+
+    public function test_second_course_in_arguments_is_checked(): void {
+        $gen = $this->getDataGenerator();
+        $other = $gen->create_course();
+        $user = (int)$gen->create_and_enrol($this->course, 'editingteacher')->id;
+        $gen->enrol_user($user, $other->id, 'student');
+        $own = (int)$gen->create_module('page', ['course' => $this->course->id])->cmid;
+        $foreign = (int)$gen->create_module('page', ['course' => $other->id])->cmid;
+        $context = \context_module::instance($own);
+
+        (new access_policy())->authorize_tool(
+            $user,
+            'copy_activity_images',
+            true,
+            $context,
+            ['sourcecmid' => $own, 'destinationcmid' => $own]
+        );
+        $this->assert_denied($user, 'copy_activity_images', $context, ['sourcecmid' => $foreign, 'destinationcmid' => $own]);
+        $this->assert_denied($user, 'badges_set_criteria', $context, ['cmids' => [$own, $foreign]]);
+        $foreigncontext = (int)\context_module::instance($foreign)->id;
+        $this->assert_denied($user, 'list_question_categories', $context, ['contextid' => $foreigncontext]);
+    }
+
+    public function test_suspended_trainer_loses_the_course_and_keeps_the_active_one(): void {
+        global $DB;
+        $gen = $this->getDataGenerator();
+        $active = $gen->create_course();
+        $user = (int)$gen->create_and_enrol($active, 'editingteacher')->id;
+        $gen->enrol_user($user, $this->course->id, 'editingteacher', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        // Guest access must not replace the suspended enrolment.
+        $DB->set_field('enrol', 'status', ENROL_INSTANCE_ENABLED, ['courseid' => $this->course->id, 'enrol' => 'guest']);
+
+        foreach (['get_course_contents', 'mcp4ccs_course_outline', 'mcp4ccs_file_list'] as $tool) {
+            $this->assert_call_fails('permission_denied', $user, $tool, ['courseid' => (int)$this->course->id]);
+            $this->assertIsArray($this->call($user, $tool, ['courseid' => (int)$active->id]));
+        }
+    }
+
+    public function test_trainer_with_only_inactive_enrolments_sees_only_whoami(): void {
+        $gen = $this->getDataGenerator();
+        $user = (int)$gen->create_user()->id;
+        $gen->enrol_user($user, $this->course->id, 'editingteacher', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $gen->enrol_user($user, $gen->create_course()->id, 'teacher', 'manual', time() - WEEKSECS, time() - DAYSECS);
+        $this->assertSame(['mcp4ccs_whoami'], $this->list_tools($user));
+    }
+
+    public function test_category_context_is_left_to_moodle(): void {
+        global $DB;
         $gen = $this->getDataGenerator();
         $category = $gen->create_category();
-        $gen->create_course(['category' => $category->id]);
+        $user = (int)$gen->create_and_enrol($this->course, 'editingteacher')->id;
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'coursecreator']);
+        role_assign($roleid, $user, \context_coursecat::instance($category->id)->id);
+
+        $args = ['fullname' => 'Nowy kurs', 'shortname' => 'NK', 'categoryid' => (int)$category->id];
+        $this->assertTrue($this->call($user, 'create_course', $args, 'write')['confirmation_required']);
+    }
+
+    public function test_category_role_alone_does_not_make_a_trainer(): void {
+        $gen = $this->getDataGenerator();
+        $category = $gen->create_category();
+        $course = $gen->create_course(['category' => $category->id]);
         $user = (int)$gen->create_user()->id;
         $roleid = $gen->create_role(['shortname' => 'konsultant']);
         assign_capability('local/mcp4ccs:read', CAP_ALLOW, $roleid, context_system::instance()->id);
-        $this->assertFalse((new access_policy())->is_trainer($user));
-
         role_assign($roleid, $user, \context_coursecat::instance($category->id)->id);
-        access_policy::reset_cache();
+        $this->assertSame(['mcp4ccs_whoami'], $this->list_tools($user));
+
+        // Consultants are enrolled in the course with a teacher role.
+        $gen->enrol_user($user, $course->id, 'teacher');
+        trainer_access::reset_cache();
         $this->assertTrue((new access_policy())->is_trainer($user));
-        $this->assertSame($this->list_tools((int)get_admin()->id), $this->list_tools($user));
     }
 
     public function test_fullmcp_user_without_course_roles_sees_full_set(): void {
         $user = (int)$this->fullmcp_user()->id;
         $this->assertTrue((new access_policy())->is_trainer($user));
         $this->assertSame($this->list_tools((int)get_admin()->id), $this->list_tools($user));
+        $context = context_course::instance($this->course->id);
+        foreach ([$user, (int)get_admin()->id] as $userid) {
+            (new access_policy())->authorize_tool($userid, 'update_course', true, $context, []);
+        }
     }
 
     public function test_failure_does_not_block_admin_or_fullmcp(): void {
@@ -188,6 +286,7 @@ final class access_policy_test extends mcp_testcase {
         foreach ([(int)get_admin()->id, (int)$this->fullmcp_user()->id] as $userid) {
             $this->assertTrue($policy->is_trainer($userid));
             $this->assertTrue($policy->tool_visible($userid, 'create_course', true));
+            $policy->authorize_tool($userid, 'update_course', true, context_course::instance($this->course->id), []);
         }
     }
 
@@ -214,8 +313,26 @@ final class access_policy_test extends mcp_testcase {
         $this->assertFalse($policy->is_trainer($user));
         $this->getDataGenerator()->enrol_user($user, $this->course->id, 'teacher');
         $this->assertFalse($policy->is_trainer($user));
-        access_policy::reset_cache();
+        trainer_access::reset_cache();
         $this->assertTrue($policy->is_trainer($user));
+    }
+
+    /**
+     * Assert that the policy denies a call.
+     *
+     * @param int $userid User.
+     * @param string $tool Tool.
+     * @param \context $context Resolved context.
+     * @param array $args Arguments.
+     * @return void
+     */
+    private function assert_denied(int $userid, string $tool, \context $context, array $args): void {
+        try {
+            (new access_policy())->authorize_tool($userid, $tool, false, $context, $args);
+            $this->fail("$tool should be denied");
+        } catch (api_exception $e) {
+            $this->assertSame('permission_denied', $e->machinecode);
+        }
     }
 
     /**
