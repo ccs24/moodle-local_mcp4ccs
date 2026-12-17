@@ -1,5 +1,18 @@
 # Changes
 
+## 0.5.0 (2026121703)
+
+- New WRITE tool `mcp4ccs_rubric_create`: creates the rubric of an assignment and makes it the grading
+  method. Never replaces an existing rubric or marking guide. The preview shows the criteria, the points and
+  how Moodle turns them into the assignment grade.
+- New WRITE tool `mcp4ccs_rubric_grade`: grades a submission with the rubric through `assign::save_grade()`,
+  the path of the grading form, with or without marking workflow. Refuses when the submission has changed
+  since it was read (`expected_timemodified`). The preview shows the grade it replaces.
+- New tool `mcp4ccs_grading_queue`: submissions that need grading in all assignments of a course, oldest
+  first, with the grading method and marking workflow, respecting separate groups.
+- `create_course` and `bulk_create_courses` from `local_mcp` are hidden from trainers by default, because
+  they do not enrol the author. Sites that already saved `hiddentools` must add both names by hand.
+
 ## 0.4.0 (2026121702)
 
 - First WRITE tool: `mcp4ccs_course_create` creates a course with the site defaults and enrols the author

@@ -30,11 +30,14 @@ namespace local_mcp4ccs\local;
 final class hidden_tools {
     /**
      * Default of the setting: tools that the default teacher, editing teacher and course creator roles can never
-     * use, because Moodle requires a permission those roles do not have where the tool checks it.
+     * use, because Moodle requires a permission those roles do not have where the tool checks it. Also create_course
+     * and bulk_create_courses, which leave the author without access to the new course: mcp4ccs_course_create
+     * replaces them.
      *
      * @var string[]
      */
     public const DEFAULTS = [
+        'bulk_create_courses',
         'cohort_add_cohort_members',
         'cohort_create_cohort',
         'cohort_delete_cohort',
@@ -45,6 +48,7 @@ final class hidden_tools {
         'cohort_search_cohorts',
         'cohort_update_cohort',
         'create_category',
+        'create_course',
         'create_user',
         'get_password_policy',
         'get_site_config',

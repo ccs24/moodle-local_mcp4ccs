@@ -58,6 +58,9 @@ Wspólne zasady:
  
 | `mcp4ccs_user_find` | `courseid`, `query` | Osoba do zapisu na kurs: tylko dokładny e-mail lub nazwa użytkownika, do 5 wyników. Pola tożsamości według ustawień serwisu, stan zapisu, role w kursie oraz role, które wywołujący może nadać. Uprawnienie `enrol/manual:enrol` |
 | `mcp4ccs_course_create` (zapis) | `categoryid`, `fullname`, `shortname`, `summary`, `format`, `startdate` (RRRR-MM-DD) | Nowy kurs z ustawieniami domyślnymi serwisu i autor zapisany z rolą `creatornewroleid`. Uprawnienie `moodle/course:create` w kategorii |
+| `mcp4ccs_grading_queue` | `courseid`, `offset`, `limit` (domyślnie 50 zadań) | Zadania kursu, w których wywołujący ma `mod/assign:grade` (widoczne dla niego): termin, metoda oceniania (`simple`, `rubric`, inna), przepływ oceniania, liczba prac do oceny i lista prac (`userid`, imię i nazwisko, czas zmiany zgłoszenia, stan przepływu) z uwzględnieniem grup oddzielnych. Najpierw zadania z najstarszą nieocenioną pracą |
+| `mcp4ccs_rubric_create` (zapis) | `cmid`, `name`, `description`, `criteria` (opis, poziomy: opis i punkty), `options` | Rubryka jako metoda oceniania zadania, status gotowa. Nie zastępuje istniejącego formularza. Uprawnienie `moodle/grade:managegradingforms` |
+| `mcp4ccs_rubric_grade` (zapis) | `cmid`, `userid`, `criteria` (kryterium: id lub numer; poziom: id lub punkty; uwaga), `feedback`, `expected_timemodified`, `workflowstate` | Ocena rubryką przez `assign::save_grade()`, jak formularz oceniania. Uprawnienie `mod/assign:grade` |
  
 ### 4.0 Narzędzia zapisu
  
@@ -66,6 +69,14 @@ Wspólne zasady:
 - **Czytelny podgląd**: kategoria, kurs, osoba, aktywność i rola zawsze z nazwą, nie samym numerem (`classes/local/preview_labels.php`).
 - Te same sprawdzenia w podglądzie i przy wykonaniu. Uprawnienie i politykę `local_mcp` sprawdza przed jednym i drugim.
 - Błędne argumenty: `invalid_params` z nazwą argumentu i komunikatem dla użytkownika, już w podglądzie.
+
+### 4.0.1 Rubryka i ocenianie (M11)
+
+- **Rubryka**: `get_grading_manager($context, 'mod_assign', 'submissions')`, `set_active_method('rubric')`, potem `gradingform_rubric_controller::update_definition()` z danymi w formacie edytora rubryki (`NEWID…`) i statusem `DEFINITION_STATUS_READY` (20). Opcje domyślne z `get_default_options()`. Poziomy zapisywane rosnąco po punktach.
+- **Przeliczenie na ocenę** (jak `gradingform_rubric_instance::get_grade()`): przy `lockzeropoints` (domyślnie) ocena = punkty / maks. punktów × maks. ocena; bez tej opcji zakres od min. do maks. punktów rozkłada się na cały zakres ocen. Przy ocenie całkowitej (skala) wynik jest zaokrąglany.
+- **Ocena**: `assign::save_grade($userid, $data)` z `advancedgrading['criteria'][criterionid] = {levelid, remark}` i edytorem komentarza `assignfeedbackcomments_editor`. To ta sama ścieżka co formularz oceniania (`process_save_grade()`) i `mod_assign_external::save_grade()`. Moodle sam tworzy instancję rubryki, liczy ocenę i aktualizuje dziennik (przy przepływie oceniania dopiero w stanie `released`).
+- **Kolejka**: warunek z `assign::count_submissions_need_grading_with_groups()`: zgłoszenie `submitted`, ostatnia próba, aktywny zapis, brak oceny lub zmiana po ocenie. Grupy: przy grupach oddzielnych bez `moodle/site:accessallgroups` wszystkie grupy wywołującego (strona oceniania pokazuje jedną wybraną).
+- **Nieobsługiwane** (odmowa z komunikatem, w kolejce bez listy prac): zgłoszenia grupowe, anonimowe, ocenianie przez wielu oceniających.
  
 ### 4.1 Pliki — wyciąganie tekstu
  
@@ -208,6 +219,11 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **Pierwszy kurs trenera (decyzja właściciela, 2026-12-17, M10)** — `moodle/course:create` w dowolnej kategorii daje ogólny status trenera. W kursie nadal obowiązuje reguła z M9. Sprawdzane `has_capability()` dla wskazanego użytkownika w każdej kategorii, bo `core_course_category::make_categories_list()` działa tylko dla użytkownika bieżącego.
 - **Własne tworzenie kursu (M10)** — `mcp4ccs_course_create` zamiast czekania na poprawkę `create_course` w `local_mcp`. Zapis autora odwzorowuje `course/edit.php` (`enrol_try_internal_enrol()` z `$CFG->creatornewroleid`). `create_course` zostaje widoczne; opis naszego narzędzia kieruje model do właściwego.
 - **Ukryte narzędzia administracyjne (M10)** — ustawienie `hiddentools`. Domyślnie tylko narzędzia, których role `teacher`, `editingteacher` i `coursecreator` nigdy nie mogą użyć. `cohort_enrol_cohort` zostaje widoczne, bo `editingteacher` ma `enrol/cohort:config` w kursie. Ustawienie nie wymaga kroku w `db/upgrade.php`: Moodle zapisuje wartość domyślną po aktualizacji, a do tego czasu działa lista z kodu.
+- **`create_course` i `bulk_create_courses` ukryte (decyzja właściciela, 2026-12-17, M11)** — oba nie zapisują autora; zastępuje je `mcp4ccs_course_create`. Zmiana dotyczy wartości domyślnej. Serwisy, w których `hiddentools` jest już zapisane, dopisują obie nazwy ręcznie (bez kroku upgrade: nie nadpisujemy decyzji administratora).
+- **Ocena rubryką ścieżką przeglądarki (decyzja właściciela, M11)** — `assign::save_grade()`, nie zapis do tabel. `local_mcp` (`assign_apply_rubric_draft`) zostaje bez zmian; błąd zgłaszamy autorowi.
+- **`rubric_grade`, `is_destructive()` zawsze prawda (M11)** — `local_mcp` pyta o tę flagę bez argumentów, więc narzędzie nie może jej uzależnić od uczestnika. Podgląd pokazuje `replaces_grade` (obecna ocena albo `null`).
+- **`rubric_grade`, odmowy (M11)** — ocena zablokowana w dzienniku albo stan przepływu `readyforrelease`/`released` → `grade_locked` (najpierw zmień stan w Moodle); inna wersja pracy → `submission_changed` (409); niejednoznaczna wartość (id jednego poziomu = punkty innego) → `invalid_params` z prośbą o id. `workflowstate` sprawdzany względem stanów dozwolonych wywołującemu (`get_marking_workflow_states_for_current_user()`). Brak `feedback` zostawia obecny komentarz.
+- **`grading_queue`, grupy (M11)** — bez sesji przeglądarki nie ma „wybranej grupy”, więc prowadzący bez `accessallgroups` widzi prace ze wszystkich swoich grup naraz. Do 100 prac na zadanie (`submissions_truncated`). Capability narzędzia: `local/mcp4ccs:read`; zadania filtrowane po `mod/assign:grade`.
 - **Wyszukanie osoby (M10)** — tylko dokładne dopasowanie, bez listowania użytkowników serwisu. Wynik zawiera też role możliwe do nadania, bo `enrol_user` wymaga `roleid`, a żadne narzędzie widoczne dla trenera go nie podaje.
 - **`course_outline`, quiz i lekcja (M10)** — podpowiedzi `get_quiz` i `lesson_get_navigation`. Przy lekcji tylko dla osób z `mod/lesson:edit`, bo tego wymaga narzędzie; prowadzący bez prawa edycji dostałby odmowę.
 - **`whoami`, `client_hint` (M10)** — klienci MCP zapamiętują listę narzędzi, dlatego odpowiedź przypomina o jej odświeżeniu, w języku użytkownika.
