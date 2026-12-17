@@ -39,7 +39,7 @@ final class file_list_upgrade_test extends mcp_testcase {
     private function course_with_files(): array {
         $gen = $this->getDataGenerator();
         $course = $gen->create_course();
-        $student = (int)$gen->create_and_enrol($course, 'student')->id;
+        $student = (int)$this->create_reader($course)->id;
         $this->setAdminUser();
         $cmids = [];
         $areas = ['resource' => ['content', ['sample.pdf']], 'folder' => ['content', ['sample.pdf', 'sample.docx']],

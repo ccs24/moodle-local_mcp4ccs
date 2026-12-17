@@ -45,7 +45,7 @@ final class recording_read_test extends mcp_testcase {
             $this->markTestSkipped('mod_supervideo with the caption API is not installed');
         }
         $this->course = $this->getDataGenerator()->create_course();
-        $this->student = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        $this->student = (int)$this->create_reader($this->course)->id;
     }
 
     /**

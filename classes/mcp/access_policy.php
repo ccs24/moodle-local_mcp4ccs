@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * MCP access policy for course participants.
+ * MCP access policy: trainers only.
  *
  * @package   local_mcp4ccs
  * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
@@ -30,32 +30,23 @@ use context;
 use context_system;
 use local_mcp\exception\api_exception;
 use local_mcp\extension\access_policy_interface;
+use local_mcp4ccs\local\content_access;
+use local_mcp4ccs\mcp\tool\whoami;
 use Throwable;
 
 /**
- * Restricts participants to read-only tools: this plugin's tools and an allow-list of local_mcp tools.
+ * MCP is for trainers: they see and call every tool, everybody else only mcp4ccs_whoami.
  *
- * A user is restricted unless they are a site admin, hold local/mcp4ccs:fullmcp in the system
- * context, or can update at least one course. The policy only ever removes access.
+ * A trainer is a site admin, a holder of local/mcp4ccs:fullmcp in the system context, or a user with
+ * local/mcp4ccs:read in at least one course (also through a category role). What a trainer can do in a
+ * given course is decided by the Moodle capabilities local_mcp checks on every call, and by
+ * content_access for the tools of this plugin. The policy only ever removes access.
  *
- * Failure handling: an error while checking admin or fullmcp counts as "no"; an error while
- * checking course:update makes the user restricted. Admins and fullmcp holders are therefore
+ * Failure handling: an error while checking admin or fullmcp counts as "no"; an error while looking for
+ * a course with local/mcp4ccs:read makes the user a non-trainer. Admins and fullmcp holders are therefore
  * never blocked by a failure in the course check, and everybody else fails closed.
  */
 class access_policy implements access_policy_interface {
-    /** @var string[] Default local_mcp tools available to restricted users. */
-    public const DEFAULT_ALLOWED_TOOLS = [
-        'page_get_content',
-        'book_list_chapters',
-        'book_get_chapter',
-        'forum_list_discussions',
-        'forum_get_posts',
-        'get_user_courses',
-        'get_assignments',
-        'get_assignment',
-    ];
-
-
     /**
      * Whether a tool appears in tools/list for the user.
      *
@@ -65,13 +56,7 @@ class access_policy implements access_policy_interface {
      * @return bool
      */
     public function tool_visible(int $userid, string $tool, bool $write): bool {
-        if (!$this->is_restricted($userid)) {
-            return true;
-        }
-        if ($write) {
-            return false;
-        }
-        return in_array($tool, self::own_tools(), true) || in_array($tool, self::allowed_tools(), true);
+        return $this->is_trainer($userid) || (!$write && in_array($tool, self::public_tools(), true));
     }
 
     /**
@@ -92,20 +77,20 @@ class access_policy implements access_policy_interface {
     }
 
     /**
-     * Whether the participant policy applies to the user. Cached for the request.
+     * Whether the user is a trainer, see the class description. Cached for the request.
      *
      * @param int $userid User id.
      * @return bool
      */
-    public function is_restricted(int $userid): bool {
+    public function is_trainer(int $userid): bool {
         $cache = self::cache();
         $cached = $cache->get($userid);
         if ($cached !== false) {
-            return (bool)$cached['restricted'];
+            return (bool)$cached['trainer'];
         }
-        $restricted = $this->compute_restricted($userid);
-        $cache->set($userid, ['restricted' => $restricted]);
-        return $restricted;
+        $trainer = $this->compute_trainer($userid);
+        $cache->set($userid, ['trainer' => $trainer]);
+        return $trainer;
     }
 
     /**
@@ -118,37 +103,24 @@ class access_policy implements access_policy_interface {
     }
 
     /**
-     * Names of the read tools of this plugin. Matched by provider, not by prefix, so that another
-     * plugin cannot make a tool visible to participants by naming it mcp4ccs_*.
+     * Names of the tools available to everybody. Taken from this plugin's provider, not matched by prefix,
+     * so that another plugin cannot expose a tool by naming it mcp4ccs_*.
      *
      * @return string[]
      */
-    public static function own_tools(): array {
-        return array_map(fn($tool) => $tool->get_name(), (new provider())->get_read_tools());
+    public static function public_tools(): array {
+        $public = array_filter((new provider())->get_read_tools(), fn($tool) => $tool instanceof whoami);
+        return array_values(array_map(fn($tool) => $tool->get_name(), $public));
     }
 
     /**
-     * Allow-listed local_mcp tool names from the settings, or the defaults.
-     *
-     * @return string[]
-     */
-    public static function allowed_tools(): array {
-        $config = get_config('local_mcp4ccs', 'allowedtools');
-        if ($config === false || $config === null) {
-            return self::DEFAULT_ALLOWED_TOOLS;
-        }
-        $names = preg_split('/[\s,]+/', (string)$config, -1, PREG_SPLIT_NO_EMPTY);
-        return array_values(array_unique($names));
-    }
-
-    /**
-     * Whether the user can update at least one course. Throws on failure.
+     * Whether the user holds local/mcp4ccs:read in at least one course. Throws on failure.
      *
      * @param int $userid User id.
      * @return bool
      */
-    protected function can_update_any_course(int $userid): bool {
-        return (bool)get_user_capability_course('moodle/course:update', $userid, false, '', '', 1);
+    protected function can_read_any_course(int $userid): bool {
+        return (bool)get_user_capability_course(content_access::COURSE_CAPABILITY, $userid, false, '', '', 1);
     }
 
     /**
@@ -172,21 +144,15 @@ class access_policy implements access_policy_interface {
     }
 
     /**
-     * Determine restriction with the failure rules described on the class.
+     * Determine trainer status with the failure rules described on the class.
      *
      * @param int $userid User id.
      * @return bool
      */
-    private function compute_restricted(int $userid): bool {
-        if ($this->safe_check('is_admin', $userid) || $this->safe_check('has_fullmcp', $userid)) {
-            return false;
-        }
-        try {
-            return !$this->can_update_any_course($userid);
-        } catch (Throwable $failure) {
-            $this->report('can_update_any_course', $userid, $failure);
-            return true;
-        }
+    private function compute_trainer(int $userid): bool {
+        return $this->safe_check('is_admin', $userid)
+            || $this->safe_check('has_fullmcp', $userid)
+            || $this->safe_check('can_read_any_course', $userid);
     }
 
     /**
@@ -234,7 +200,7 @@ class access_policy implements access_policy_interface {
         return cache::make_from_params(
             cache_store::MODE_REQUEST,
             'local_mcp4ccs',
-            'restricteduser',
+            'trainer',
             [],
             ['simplekeys' => true, 'simpledata' => false]
         );

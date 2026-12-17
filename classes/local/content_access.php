@@ -25,6 +25,8 @@
 namespace local_mcp4ccs\local;
 
 use cm_info;
+use context_course;
+use context_system;
 use local_mcp\exception\api_exception;
 use stdClass;
 
@@ -35,11 +37,28 @@ final class content_access {
     /** @var string Capability that lets an activity be read by MCP tools. */
     public const READ_CAPABILITY = 'local/mcp4ccs:readcontent';
 
+    /** @var string Capability that lets a trainer read the course through MCP, checked in the course context. */
+    public const COURSE_CAPABILITY = 'local/mcp4ccs:read';
+
+    /**
+     * Whether the user is a trainer in this course: local/mcp4ccs:read there, or fullmcp in the system context.
+     *
+     * Being a trainer in another course is not enough.
+     *
+     * @param int $courseid Course id.
+     * @param int $userid User id.
+     * @return bool
+     */
+    public static function is_course_trainer(int $courseid, int $userid): bool {
+        return has_capability(self::COURSE_CAPABILITY, context_course::instance($courseid), $userid)
+            || has_capability('local/mcp4ccs:fullmcp', context_system::instance(), $userid);
+    }
+
     /**
      * Whether the user may read the activity content through MCP.
      *
-     * Requires: course access, activity available to the user, readcontent and the module view capability
-     * in the activity context.
+     * Requires: trainer access to the course, activity available to the user, readcontent and the module view
+     * capability in the activity context.
      *
      * @param cm_info $cm Activity, from get_fast_modinfo() for this user.
      * @param int $userid User id.
@@ -49,7 +68,10 @@ final class content_access {
         if (!$cm->uservisible || $cm->deletioninprogress) {
             return false;
         }
-        if (!has_capability(self::READ_CAPABILITY, $cm->context, $userid)) {
+        if (
+            !self::is_course_trainer((int)$cm->course, $userid)
+                || !has_capability(self::READ_CAPABILITY, $cm->context, $userid)
+        ) {
             return false;
         }
         $viewcap = 'mod/' . $cm->modname . ':view';
@@ -75,7 +97,7 @@ final class content_access {
     }
 
     /**
-     * Require that the user can enter the course (enrolled, or viewing with a capability).
+     * Require that the user is a trainer in the course and can enter it (enrolled, or viewing with a capability).
      *
      * @param stdClass $course Course record.
      * @param int $userid User id.
@@ -83,7 +105,7 @@ final class content_access {
      * @throws api_exception
      */
     public static function require_course(stdClass $course, int $userid): void {
-        if (!can_access_course($course, $userid, '', true)) {
+        if (!self::is_course_trainer((int)$course->id, $userid) || !can_access_course($course, $userid, '', true)) {
             throw new api_exception('permission_denied', 403);
         }
     }
