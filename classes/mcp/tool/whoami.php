@@ -29,8 +29,7 @@ use context_course;
 use core_user;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
-use local_mcp4ccs\local\content_access;
-use local_mcp4ccs\mcp\access_policy;
+use local_mcp4ccs\local\trainer_access;
 use stdClass;
 
 /**
@@ -39,6 +38,16 @@ use stdClass;
 final class whoami extends base_tool {
     /** @var int Default courses per response. */
     private const DEFAULT_LIMIT = 50;
+
+    /** @var trainer_access Trainer status. */
+    private trainer_access $access;
+
+    /**
+     * Constructor.
+     */
+    public function __construct() {
+        $this->access = new trainer_access();
+    }
 
     /**
      * Tool name.
@@ -66,8 +75,9 @@ final class whoami extends base_tool {
     public function get_description(): string {
         return 'Use at the start of a conversation to confirm which Moodle account this connection works as and which '
             . 'courses it can reach: returns the user, whether they have trainer access, and the courses they are '
-            . 'enrolled in with their roles, groups and has_read (whether course content can be read there). Always '
-            . 'describes the connected account; another user cannot be requested. Courses are paginated (offset, limit).';
+            . 'enrolled in with their roles and groups. Work only in courses with is_trainer_here=true. has_read=true '
+            . 'with is_trainer_here=false means that the enrolment is suspended or has expired. '
+            . 'Always describes the connected account; another user cannot be requested. Courses are paginated (offset, limit).';
     }
 
     /**
@@ -117,8 +127,8 @@ final class whoami extends base_tool {
         global $CFG;
         $userid = (int)$identity->userid;
         $user = core_user::get_user($userid, '*', MUST_EXIST);
-        $trainer = (new access_policy())->is_trainer($userid);
-        $courses = array_values(enrol_get_users_courses($userid, true, ['id', 'shortname', 'fullname'], 'fullname ASC, id ASC'));
+        $trainer = $this->access->anywhere($userid);
+        $courses = $this->courses($userid);
         $offset = (int)($arguments['offset'] ?? 0);
         $limit = (int)($arguments['limit'] ?? self::DEFAULT_LIMIT);
         $next = $offset + $limit;
@@ -130,8 +140,8 @@ final class whoami extends base_tool {
             'is_trainer' => $trainer,
             'access' => $trainer ? 'trainer' : 'none',
             'access_note' => $trainer
-                ? 'Trainer access. Course content can be read in courses with has_read=true; every other operation '
-                    . 'depends on the Moodle permissions of this account in the given course.'
+                ? 'Trainer access. Tools work only in courses with is_trainer_here=true, within the Moodle '
+                    . 'permissions of this account in the given course.'
                 : 'No trainer access. This connection is for trainers and consultants: no other tool is available '
                     . 'to this account. If that is unexpected, the wrong account may be connected.',
             'courses' => array_map(fn($course) => $this->course($course, $userid), array_slice($courses, $offset, $limit)),
@@ -139,6 +149,34 @@ final class whoami extends base_tool {
             'offset' => $offset,
             'next_offset' => $next < count($courses) ? $next : null,
         ];
+    }
+
+    /**
+     * Courses with an active enrolment, and courses where the caller has the trainer capability but the
+     * enrolment is suspended or has expired, so that the lost access can be explained.
+     *
+     * @param int $userid Caller.
+     * @return stdClass[]
+     */
+    private function courses(int $userid): array {
+        $active = enrol_get_users_courses($userid, true, 'id');
+        $all = enrol_get_users_courses($userid, false, ['id', 'shortname', 'fullname'], 'fullname ASC, id ASC');
+        return array_values(array_filter(
+            $all,
+            fn($course) => isset($active[$course->id]) || $this->has_read((int)$course->id, $userid)
+        ));
+    }
+
+    /**
+     * Whether the caller holds the trainer capability in the course.
+     *
+     * @param int $courseid Course id.
+     * @param int $userid Caller.
+     * @return bool
+     */
+    private function has_read(int $courseid, int $userid): bool {
+        return $this->access->has_full_access($userid)
+            || has_capability(trainer_access::COURSE_CAPABILITY, context_course::instance($courseid), $userid);
     }
 
     /**
@@ -163,7 +201,8 @@ final class whoami extends base_tool {
             'fullname' => format_string($course->fullname, true, $options),
             'roles' => array_values($roles),
             'groups' => array_values(array_map(fn($group) => format_string($group->name, true, $options), $groups)),
-            'has_read' => content_access::is_course_trainer((int)$course->id, $userid),
+            'has_read' => $this->has_read((int)$course->id, $userid),
+            'is_trainer_here' => $this->access->in_course((int)$course->id, $userid),
         ];
     }
 }

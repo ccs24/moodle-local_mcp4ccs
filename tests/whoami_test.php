@@ -65,6 +65,7 @@ final class whoami_test extends mcp_testcase {
             'roles' => ['Student'],
             'groups' => ['Grupa B'],
             'has_read' => false,
+            'is_trainer_here' => false,
         ]], $r['courses']);
         $this->assertSame(1, $r['total']);
         $this->assertNull($r['next_offset']);
@@ -88,6 +89,7 @@ final class whoami_test extends mcp_testcase {
         $this->assertSame('trainer', $r['access']);
         $this->assertSame([(int)$own->id, (int)$other->id], array_column($r['courses'], 'courseid'));
         $this->assertSame([true, false], array_column($r['courses'], 'has_read'));
+        $this->assertSame([true, false], array_column($r['courses'], 'is_trainer_here'));
     }
 
     public function test_other_userid_is_ignored(): void {
@@ -105,6 +107,20 @@ final class whoami_test extends mcp_testcase {
         $user = (int)$gen->create_and_enrol($active, 'student')->id;
         $gen->enrol_user($user, $gen->create_course()->id, 'student', 'manual', 0, 0, ENROL_USER_SUSPENDED);
         $this->assertSame([(int)$active->id], array_column($this->whoami($user)['courses'], 'courseid'));
+    }
+
+    public function test_suspended_trainer_enrolment_is_shown_without_access(): void {
+        $gen = $this->getDataGenerator();
+        $suspended = $gen->create_course(['fullname' => 'A']);
+        $active = $gen->create_course(['fullname' => 'B']);
+        $user = (int)$gen->create_and_enrol($active, 'teacher')->id;
+        $gen->enrol_user($user, $suspended->id, 'teacher', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+
+        $r = $this->whoami($user);
+        $this->assertTrue($r['is_trainer']);
+        $this->assertSame([(int)$suspended->id, (int)$active->id], array_column($r['courses'], 'courseid'));
+        $this->assertSame([true, true], array_column($r['courses'], 'has_read'));
+        $this->assertSame([false, true], array_column($r['courses'], 'is_trainer_here'));
     }
 
     public function test_pagination(): void {
