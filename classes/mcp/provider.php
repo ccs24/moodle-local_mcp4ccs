@@ -35,6 +35,7 @@ use local_mcp4ccs\mcp\tool\file_read;
 use local_mcp4ccs\mcp\tool\glossary_read;
 use local_mcp4ccs\mcp\tool\h5p_read;
 use local_mcp4ccs\mcp\tool\recording_read;
+use local_mcp4ccs\mcp\tool\user_find;
 use local_mcp4ccs\mcp\tool\whoami;
 use local_mcp4ccs\mcp\tool\wiki_list;
 use local_mcp4ccs\mcp\tool\wiki_read;
@@ -61,6 +62,7 @@ final class provider implements read_provider_interface, write_provider_interfac
             new glossary_read(),
             new wiki_list(),
             new wiki_read(),
+            new user_find(),
         ];
     }
 
