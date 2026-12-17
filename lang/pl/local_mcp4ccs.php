@@ -24,6 +24,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['clienthintnone'] = 'Nie masz dostępu trenera. Jeśli właśnie otrzymałeś rolę prowadzącego w kursie, odśwież listę narzędzi konektora albo połącz go ponownie.';
+$string['clienthinttrainer'] = 'Jeśli brakuje narzędzi, których się spodziewasz (np. po zapisie na nowy kurs lub aktualizacji wtyczki), odśwież listę narzędzi konektora.';
 $string['extractfailed'] = 'Nie udało się wyodrębnić tekstu.';
 $string['extracttimedout'] = 'Przekroczono czas wyodrębniania tekstu.';
 $string['extracttimeout'] = 'Limit czasu ekstrakcji (sekundy)';

@@ -342,6 +342,18 @@ final class access_policy_test extends mcp_testcase {
         $this->assertSame($this->list_tools((int)get_admin()->id), $this->list_tools($teacher));
     }
 
+    public function test_course_creation_right_gives_general_status_only(): void {
+        $category = $this->getDataGenerator()->create_category();
+        $user = (int)$this->create_coursecreator((int)$category->id)->id;
+        $access = new trainer_access();
+        $this->assertTrue($access->anywhere($user));
+        $this->assertFalse($access->in_course((int)$this->course->id, $user));
+        $this->assertSame([(int)$category->id], $access->course_creation_categories($user));
+
+        $student = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
+        $this->assertSame([], $access->course_creation_categories($student));
+    }
+
     public function test_decision_is_cached_per_request(): void {
         $user = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'student')->id;
         $policy = new access_policy();

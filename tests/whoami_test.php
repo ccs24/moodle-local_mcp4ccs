@@ -71,6 +71,35 @@ final class whoami_test extends mcp_testcase {
         $this->assertNull($r['next_offset']);
     }
 
+    public function test_course_creation_categories_and_client_hint(): void {
+        $gen = $this->getDataGenerator();
+        $category = $gen->create_category(['name' => 'MCP & sandbox']);
+        $child = $gen->create_category(['name' => 'Grupa 1', 'parent' => $category->id]);
+        $gen->create_category(['name' => 'Inna']);
+
+        $r = $this->whoami((int)$this->create_coursecreator((int)$category->id)->id);
+        $this->assertTrue($r['is_trainer']);
+        $this->assertTrue($r['can_create_courses']);
+        $this->assertSame([
+            ['id' => (int)$category->id, 'name' => 'MCP & sandbox'],
+            ['id' => (int)$child->id, 'name' => 'MCP & sandbox / Grupa 1'],
+        ], $r['course_categories']);
+        $this->assertSame([], $r['courses']);
+        $this->assertSame(get_string('clienthinttrainer', 'local_mcp4ccs'), $r['client_hint']);
+
+        $r = $this->whoami((int)$gen->create_and_enrol($gen->create_course(), 'student')->id);
+        $this->assertFalse($r['can_create_courses']);
+        $this->assertSame([], $r['course_categories']);
+        $this->assertSame(get_string('clienthintnone', 'local_mcp4ccs'), $r['client_hint']);
+    }
+
+    public function test_at_most_fifty_categories(): void {
+        for ($i = 0; $i < 51; $i++) {
+            $this->getDataGenerator()->create_category();
+        }
+        $this->assertCount(50, $this->whoami((int)get_admin()->id)['course_categories']);
+    }
+
     public function test_user_without_courses(): void {
         $r = $this->whoami((int)$this->getDataGenerator()->create_user()->id);
         $this->assertFalse($r['is_trainer']);

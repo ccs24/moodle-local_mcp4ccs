@@ -24,6 +24,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['clienthintnone'] = 'You do not have trainer access. If you have just been given a teacher role in a course, refresh the list of tools in your connector or connect it again.';
+$string['clienthinttrainer'] = 'If you miss tools you expect (for example after being enrolled in a new course or after a plugin update), refresh the list of tools in your connector.';
 $string['extractfailed'] = 'Text extraction failed.';
 $string['extracttimedout'] = 'Text extraction timed out.';
 $string['extracttimeout'] = 'Extraction timeout (seconds)';

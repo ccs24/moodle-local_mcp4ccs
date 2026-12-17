@@ -27,7 +27,9 @@ namespace local_mcp4ccs\local;
 use cache;
 use cache_store;
 use context_course;
+use context_coursecat;
 use context_system;
+use core_course_category;
 use Throwable;
 
 /**
@@ -37,7 +39,8 @@ use Throwable;
  * Trainer in a course: full access, or local/mcp4ccs:read in the course while the user can enter it with an
  * active enrolment or moodle/course:view. A suspended or expired enrolment leaves the role assigned but gives
  * no trainer status, also when the course lets guests in.
- * Trainer anywhere: full access, or trainer in at least one course.
+ * Trainer anywhere: full access, trainer in at least one course, or moodle/course:create in at least one category,
+ * so that a trainer without courses can create the first one. It gives no access to any existing course.
  *
  * Failure handling: an error in any check counts as "no". Each check runs separately, so a failure in the
  * course checks never blocks users with full access and everybody else fails closed.
@@ -72,14 +75,42 @@ class trainer_access {
     }
 
     /**
-     * Whether the user is a trainer in at least one course.
+     * Whether the user is a trainer in at least one course or can create courses.
      *
      * @param int $userid User id.
      * @return bool
      */
     public function anywhere(int $userid): bool {
         return $this->has_full_access($userid)
-            || $this->cached("any_$userid", fn() => $this->safe_check('trains_any_course', $userid));
+            || $this->cached("any_$userid", fn() => $this->safe_check('trains_any_course', $userid)
+                || $this->safe_check('creates_courses', $userid));
+    }
+
+    /**
+     * Categories where the user can create courses, in the order of the category tree.
+     *
+     * Like core_course_category::make_categories_list('moodle/course:create'), but for the given user: that method
+     * only supports the current user, and the access policy is asked about a user id.
+     *
+     * @param int $userid User id.
+     * @param int $limit Most categories returned, 0 for all.
+     * @return int[] Category ids.
+     */
+    public function course_creation_categories(int $userid, int $limit = 0): array {
+        global $DB;
+        $found = [];
+        foreach ($DB->get_records('course_categories', [], 'sortorder, id', 'id, visible') as $category) {
+            if (
+                has_capability('moodle/course:create', context_coursecat::instance($category->id), $userid)
+                    && core_course_category::can_view_category($category, $userid)
+            ) {
+                $found[] = (int)$category->id;
+                if (count($found) === $limit) {
+                    break;
+                }
+            }
+        }
+        return $found;
     }
 
     /**
@@ -140,6 +171,16 @@ class trainer_access {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether the user can create courses in any category. Throws on failure.
+     *
+     * @param int $userid User id.
+     * @return bool
+     */
+    protected function creates_courses(int $userid): bool {
+        return (bool)$this->course_creation_categories($userid, 1);
     }
 
     /**

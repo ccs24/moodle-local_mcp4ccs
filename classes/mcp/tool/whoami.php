@@ -29,6 +29,7 @@ use context_course;
 use core_user;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
+use local_mcp4ccs\local\preview_labels;
 use local_mcp4ccs\local\trainer_access;
 use stdClass;
 
@@ -38,6 +39,9 @@ use stdClass;
 final class whoami extends base_tool {
     /** @var int Default courses per response. */
     private const DEFAULT_LIMIT = 50;
+
+    /** @var int Most course creation categories listed. */
+    private const MAX_CATEGORIES = 50;
 
     /** @var trainer_access Trainer status. */
     private trainer_access $access;
@@ -77,6 +81,8 @@ final class whoami extends base_tool {
             . 'courses it can reach: returns the user, whether they have trainer access, and the courses they are '
             . 'enrolled in with their roles and groups. Work only in courses with is_trainer_here=true. has_read=true '
             . 'with is_trainer_here=false means that the enrolment is suspended or has expired. '
+            . 'course_categories lists where the user can create courses with mcp4ccs_course_create. '
+            . 'Tell the user client_hint when a tool seems to be missing. '
             . 'Always describes the connected account; another user cannot be requested. Courses are paginated (offset, limit).';
     }
 
@@ -129,6 +135,7 @@ final class whoami extends base_tool {
         $user = core_user::get_user($userid, '*', MUST_EXIST);
         $trainer = $this->access->anywhere($userid);
         $courses = $this->courses($userid);
+        $categories = $this->access->course_creation_categories($userid, self::MAX_CATEGORIES);
         $offset = (int)($arguments['offset'] ?? 0);
         $limit = (int)($arguments['limit'] ?? self::DEFAULT_LIMIT);
         $next = $offset + $limit;
@@ -144,6 +151,9 @@ final class whoami extends base_tool {
                     . 'permissions of this account in the given course.'
                 : 'No trainer access. This connection is for trainers and consultants: no other tool is available '
                     . 'to this account. If that is unexpected, the wrong account may be connected.',
+            'client_hint' => get_string($trainer ? 'clienthinttrainer' : 'clienthintnone', 'local_mcp4ccs'),
+            'can_create_courses' => (bool)$categories,
+            'course_categories' => array_map(fn($id) => preview_labels::category($id), $categories),
             'courses' => array_map(fn($course) => $this->course($course, $userid), array_slice($courses, $offset, $limit)),
             'total' => count($courses),
             'offset' => $offset,
