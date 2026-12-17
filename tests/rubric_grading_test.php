@@ -32,6 +32,7 @@ require_once(__DIR__ . '/mcp_testcase.php');
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \local_mcp4ccs\mcp\tool\rubric_create
  * @covers    \local_mcp4ccs\mcp\tool\rubric_grade
+ * @covers    \local_mcp4ccs\mcp\tool\grading_queue
  * @covers    \local_mcp4ccs\local\assign_grading
  */
 final class rubric_grading_test extends mcp_testcase {
@@ -441,5 +442,81 @@ final class rubric_grading_test extends mcp_testcase {
             'write'
         );
         $this->assertFalse($this->assign($cmid)->get_user_grade($other, false));
+    }
+
+    public function test_grading_queue(): void {
+        global $DB;
+        $gen = $this->getDataGenerator();
+        $student = (int)$this->student->id;
+        $empty = $this->assignment(['name' => 'Bez prac']);
+        $late = $this->assignment(['name' => 'Późniejsze', 'groupmode' => SEPARATEGROUPS]);
+        $early = $this->assignment(['name' => 'Wcześniejsze']);
+        $this->assignment(['name' => 'Ukryte', 'visible' => 0]);
+        $hidden = (int)$DB->get_field_sql('SELECT MAX(id) FROM {course_modules}');
+        $this->create_rubric($early);
+        $other = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        foreach ([$early, $hidden, $late] as $cmid) {
+            $this->submit($cmid, $other);
+        }
+        $time = $this->submit($late, $student);
+        $DB->set_field('assign_submission', 'timemodified', $time - DAYSECS, ['userid' => $other]);
+        $DB->set_field(
+            'assign_submission',
+            'timemodified',
+            $time - 2 * DAYSECS,
+            ['userid' => $other, 'assignment' => $this->assign($early)->get_instance()->id]
+        );
+
+        $queue = $this->call($this->teacher, 'mcp4ccs_grading_queue', ['courseid' => (int)$this->course->id]);
+        $this->assertSame(['Wcześniejsze', 'Późniejsze', 'Ukryte', 'Bez prac'], array_column($queue['assignments'], 'name'));
+        [$first, $second, , $none] = $queue['assignments'];
+        $this->assertSame(['rubric', 1, false], [$first['grading_method'], $first['need_grading'], $first['marking_workflow']]);
+        $this->assertSame($time - 2 * DAYSECS, $first['submissions'][0]['submission_timemodified']);
+        $this->assertSame(['simple', 2], [$second['grading_method'], $second['need_grading']]);
+        $this->assertSame([$other, $student], array_column($second['submissions'], 'userid'));
+        $this->assertSame('Ewa Nowak', $second['submissions'][1]['fullname']);
+        $this->assertSame([0, []], [$none['need_grading'], $none['submissions']]);
+        $this->assertSame(4, $queue['need_grading_total']);
+
+        $this->write($this->teacher, 'mcp4ccs_rubric_grade', $this->grade_args($early, $other, $time - 2 * DAYSECS));
+        $queue = $this->call($this->teacher, 'mcp4ccs_grading_queue', ['courseid' => (int)$this->course->id, 'limit' => 2]);
+        $this->assertSame(['Późniejsze', 'Ukryte'], array_column($queue['assignments'], 'name'));
+        $this->assertSame([4, 2], [$queue['total'], $queue['next_offset']]);
+
+        // A teacher without editing rights in one group, not allowed to see hidden activities.
+        $teacher = (int)$gen->create_and_enrol($this->course, 'teacher')->id;
+        $group = $gen->create_group(['courseid' => $this->course->id]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $teacher]);
+        $gen->create_group_member(['groupid' => $group->id, 'userid' => $student]);
+        $roleid = (int)$DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        $context = \context_course::instance($this->course->id);
+        assign_capability('moodle/course:viewhiddenactivities', CAP_PROHIBIT, $roleid, $context);
+        $queue = $this->call($teacher, 'mcp4ccs_grading_queue', ['courseid' => (int)$this->course->id]);
+        $this->assertSame(['Późniejsze', 'Bez prac', 'Wcześniejsze'], array_column($queue['assignments'], 'name'));
+        $this->assertSame([$student], array_column($queue['assignments'][0]['submissions'], 'userid'));
+        $this->assertSame(1, $queue['assignments'][0]['need_grading']);
+
+        $this->assert_call_fails('permission_denied', $student, 'mcp4ccs_grading_queue', ['courseid' => (int)$this->course->id]);
+    }
+
+    public function test_tools_need_trainer_status_in_the_course(): void {
+        $cmid = $this->assignment();
+        $this->create_rubric($cmid);
+        $time = $this->submit($cmid, (int)$this->student->id);
+        // A trainer elsewhere who is only a student here.
+        $other = $this->getDataGenerator()->create_course();
+        $trainer = (int)$this->getDataGenerator()->create_and_enrol($other, 'editingteacher')->id;
+        $this->getDataGenerator()->enrol_user($trainer, $this->course->id, 'student');
+        $fresh = $this->assignment();
+
+        $this->assert_call_fails('permission_denied', $trainer, 'mcp4ccs_grading_queue', ['courseid' => (int)$this->course->id]);
+        $this->assert_call_fails('permission_denied', $trainer, 'mcp4ccs_rubric_create', $this->rubric_args($fresh), 'write');
+        $this->assert_call_fails(
+            'permission_denied',
+            $trainer,
+            'mcp4ccs_rubric_grade',
+            $this->grade_args($cmid, (int)$this->student->id, $time),
+            'write'
+        );
     }
 }

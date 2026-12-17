@@ -29,6 +29,7 @@ use local_mcp\extension\write_provider_interface;
 use local_mcp4ccs\mcp\tool\course_create;
 use local_mcp4ccs\mcp\tool\course_outline;
 use local_mcp4ccs\mcp\tool\file_list;
+use local_mcp4ccs\mcp\tool\grading_queue;
 use local_mcp4ccs\mcp\tool\data_list;
 use local_mcp4ccs\mcp\tool\data_read;
 use local_mcp4ccs\mcp\tool\file_read;
@@ -65,6 +66,7 @@ final class provider implements read_provider_interface, write_provider_interfac
             new wiki_list(),
             new wiki_read(),
             new user_find(),
+            new grading_queue(),
         ];
     }
 
