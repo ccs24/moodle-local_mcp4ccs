@@ -99,9 +99,29 @@ final class course_outline_test extends mcp_testcase {
             ['tool' => 'page_get_content', 'arguments' => ['cmid' => (int)$page->cmid]],
             $activities['Lekcja']['read_with']
         );
-        $this->assertArrayNotHasKey('read_with', $activities['Test']);
+        $this->assertSame('get_quiz', $activities['Test']['read_with']['tool']);
         $labels = array_values(array_filter($activities, fn($a) => $a['type'] === 'label'));
         $this->assertSame('Tekst etykiety', $labels[0]['text']);
+    }
+
+    public function test_quiz_and_lesson_hints_work(): void {
+        $this->setAdminUser();
+        $gen = $this->getDataGenerator();
+        $gen->create_module('quiz', ['course' => $this->course->id, 'name' => 'Quiz']);
+        $gen->create_module('lesson', ['course' => $this->course->id, 'name' => 'Lekcja']);
+
+        foreach (['editingteacher' => ['get_quiz', 'lesson_get_navigation'], 'teacher' => ['get_quiz', null]] as $role => $tools) {
+            $userid = (int)$gen->create_and_enrol($this->course, $role)->id;
+            $outline = $this->call($userid, 'mcp4ccs_course_outline', ['courseid' => (int)$this->course->id]);
+            $activities = $this->activities($outline);
+            foreach (array_combine(['Quiz', 'Lekcja'], $tools) as $name => $tool) {
+                $hint = $activities[$name]['read_with'] ?? null;
+                $this->assertSame($tool, $hint['tool'] ?? null);
+                if ($hint) {
+                    $this->assertIsArray($this->call($userid, $hint['tool'], $hint['arguments']));
+                }
+            }
+        }
     }
 
     public function test_read_with_does_not_depend_on_removed_allow_list(): void {

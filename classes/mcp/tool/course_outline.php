@@ -51,7 +51,12 @@ final class course_outline extends base_tool {
         'data' => 'mcp4ccs_data_list',
         'glossary' => 'mcp4ccs_glossary_read',
         'wiki' => 'mcp4ccs_wiki_list',
+        'quiz' => 'get_quiz',
+        'lesson' => 'lesson_get_navigation',
     ];
+
+    /** @var array<string, string> Module name => capability its read tool needs beyond viewing the activity. */
+    private const READ_TOOL_CAPABILITIES = ['lesson' => 'mod/lesson:edit'];
 
     /** @var int Default number of top-level sections per response. */
     private const DEFAULT_LIMIT = 50;
@@ -238,7 +243,11 @@ final class course_outline extends base_tool {
             return $item;
         }
         $tool = self::READ_TOOLS[$cm->modname] ?? null;
-        if ($tool !== null && content_access::can_read($cm, $userid)) {
+        $capability = self::READ_TOOL_CAPABILITIES[$cm->modname] ?? null;
+        if (
+            $tool !== null && content_access::can_read($cm, $userid)
+                && ($capability === null || has_capability($capability, $cm->context, $userid))
+        ) {
             $item['read_with'] = ['tool' => $tool, 'arguments' => ['cmid' => (int)$cm->id]];
         }
         return $item;
