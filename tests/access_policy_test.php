@@ -124,7 +124,7 @@ final class access_policy_test extends mcp_testcase {
         $this->assertSame(array_values(array_diff($admin, hidden_tools::DEFAULTS)), $tools);
         foreach (
             ['create_section', 'assign_save_grade_and_feedback', 'forum_reply_to_post', 'page_get_content',
-                'mcp4ccs_whoami', 'mcp4ccs_file_list', 'mcp4ccs_course_outline', 'create_course', 'bulk_create_courses',
+                'mcp4ccs_whoami', 'mcp4ccs_file_list', 'mcp4ccs_course_outline', 'mcp4ccs_course_create',
                 'badges_create', 'cohort_enrol_cohort'] as $tool
         ) {
             $this->assertContains($tool, $tools);
@@ -256,7 +256,7 @@ final class access_policy_test extends mcp_testcase {
         role_assign($roleid, $user, \context_coursecat::instance($category->id)->id);
 
         $args = ['fullname' => 'Nowy kurs', 'shortname' => 'NK', 'categoryid' => (int)$category->id];
-        $this->assertTrue($this->call($user, 'create_course', $args, 'write')['confirmation_required']);
+        $this->assertTrue($this->call($user, 'mcp4ccs_course_create', $args, 'write')['confirmation_required']);
     }
 
     public function test_category_role_alone_does_not_make_a_trainer(): void {
@@ -340,6 +340,22 @@ final class access_policy_test extends mcp_testcase {
 
         set_config('hiddentools', '', 'local_mcp4ccs');
         $this->assertSame($this->list_tools((int)get_admin()->id), $this->list_tools($teacher));
+    }
+
+    public function test_core_course_creation_tools_are_hidden_from_trainers(): void {
+        $teacher = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher')->id;
+        $creator = (int)$this->create_coursecreator((int)$this->getDataGenerator()->create_category()->id)->id;
+        foreach ([$teacher, $creator] as $userid) {
+            $tools = $this->list_tools($userid);
+            $this->assertNotContains('create_course', $tools);
+            $this->assertNotContains('bulk_create_courses', $tools);
+            $this->assertContains('mcp4ccs_course_create', $tools);
+        }
+        foreach ([(int)get_admin()->id, (int)$this->fullmcp_user()->id] as $userid) {
+            $tools = $this->list_tools($userid);
+            $this->assertContains('create_course', $tools);
+            $this->assertContains('bulk_create_courses', $tools);
+        }
     }
 
     public function test_course_creation_right_gives_general_status_only(): void {
