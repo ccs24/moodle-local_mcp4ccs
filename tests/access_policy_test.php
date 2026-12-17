@@ -20,6 +20,7 @@ use context_course;
 use context_system;
 use local_mcp\exception\api_exception;
 use local_mcp\extension\manager;
+use local_mcp4ccs\local\hidden_tools;
 use local_mcp4ccs\local\trainer_access;
 use local_mcp4ccs\mcp\access_policy;
 
@@ -35,6 +36,7 @@ require_once(__DIR__ . '/mcp_testcase.php');
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \local_mcp4ccs\mcp\access_policy
  * @covers    \local_mcp4ccs\local\trainer_access
+ * @covers    \local_mcp4ccs\local\hidden_tools
  */
 final class access_policy_test extends mcp_testcase {
     /** @var \stdClass */
@@ -115,13 +117,15 @@ final class access_policy_test extends mcp_testcase {
         $this->assertSame(1, $this->count_posts((int)$discussion->id));
     }
 
-    public function test_editing_teacher_sees_full_set(): void {
+    public function test_editing_teacher_sees_all_but_hidden_tools(): void {
         $teacher = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher')->id;
         $tools = $this->list_tools($teacher);
-        $this->assertSame($this->list_tools((int)get_admin()->id), $tools);
+        $admin = $this->list_tools((int)get_admin()->id);
+        $this->assertSame(array_values(array_diff($admin, hidden_tools::DEFAULTS)), $tools);
         foreach (
             ['create_section', 'assign_save_grade_and_feedback', 'forum_reply_to_post', 'page_get_content',
-                'mcp4ccs_whoami', 'mcp4ccs_file_list', 'mcp4ccs_course_outline'] as $tool
+                'mcp4ccs_whoami', 'mcp4ccs_file_list', 'mcp4ccs_course_outline', 'create_course', 'bulk_create_courses',
+                'badges_create', 'cohort_enrol_cohort'] as $tool
         ) {
             $this->assertContains($tool, $tools);
         }
@@ -305,6 +309,37 @@ final class access_policy_test extends mcp_testcase {
         $this->assertSame(['mcp4ccs_whoami'], access_policy::public_tools());
         $this->assertFalse($policy->tool_visible($student, 'mcp4ccs_impostor', false));
         $this->assertFalse($policy->tool_visible($student, 'mcp4ccs_whoami', true));
+    }
+
+    public function test_hidden_tools_exist(): void {
+        $this->assertSame([], array_diff(hidden_tools::DEFAULTS, $this->list_tools((int)get_admin()->id)));
+        $this->assertSame(hidden_tools::DEFAULTS, hidden_tools::names());
+    }
+
+    public function test_hidden_tool_is_denied_even_with_the_moodle_permission(): void {
+        $teacher = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher')->id;
+        $roleid = $this->getDataGenerator()->create_role();
+        assign_capability('moodle/site:config', CAP_ALLOW, $roleid, context_system::instance()->id);
+        role_assign($roleid, $teacher, context_system::instance()->id);
+
+        $this->assertNotContains('get_site_config', $this->list_tools($teacher));
+        $this->assert_call_fails('permission_denied', $teacher, 'get_site_config', []);
+        foreach ([(int)get_admin()->id, (int)$this->fullmcp_user()->id] as $userid) {
+            $this->assertContains('get_site_config', $this->list_tools($userid));
+        }
+        $this->assertIsArray($this->call((int)get_admin()->id, 'get_site_config', []));
+
+        // The setting applies at once.
+        set_config('hiddentools', "create_section\r\n  mcp4ccs_whoami\r\n", 'local_mcp4ccs');
+        $tools = $this->list_tools($teacher);
+        $this->assertContains('get_site_config', $tools);
+        $this->assertNotContains('create_section', $tools);
+        $this->assertContains('mcp4ccs_whoami', $tools);
+        // The tool itself also requires a site admin, so only the policy is asked here.
+        (new access_policy())->authorize_tool($teacher, 'get_site_config', false, context_system::instance(), []);
+
+        set_config('hiddentools', '', 'local_mcp4ccs');
+        $this->assertSame($this->list_tools((int)get_admin()->id), $this->list_tools($teacher));
     }
 
     public function test_decision_is_cached_per_request(): void {

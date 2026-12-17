@@ -29,13 +29,15 @@ use context_course;
 use context_module;
 use local_mcp\exception\api_exception;
 use local_mcp\extension\access_policy_interface;
+use local_mcp4ccs\local\hidden_tools;
 use local_mcp4ccs\local\trainer_access;
 use local_mcp4ccs\mcp\tool\whoami;
 
 /**
  * MCP is for trainers, and only in the courses they train in.
  *
- * Trainers (see trainer_access) see every tool; everybody else only mcp4ccs_whoami. A call that concerns a
+ * Trainers (see trainer_access) see every tool except the administrative ones in the setting hiddentools;
+ * everybody else only mcp4ccs_whoami. A call that concerns a
  * course also requires trainer status in that course, for the tools of every plugin. Calls in the system,
  * category or user context are left to the Moodle capabilities local_mcp checks on every call. The policy
  * only ever removes access, and never from users with full access.
@@ -62,7 +64,11 @@ class access_policy implements access_policy_interface {
      * @return bool
      */
     public function tool_visible(int $userid, string $tool, bool $write): bool {
-        return $this->is_trainer($userid) || (!$write && in_array($tool, self::public_tools(), true));
+        if (!$write && in_array($tool, self::public_tools(), true)) {
+            return true;
+        }
+        return $this->access->has_full_access($userid)
+            || ($this->is_trainer($userid) && !in_array($tool, hidden_tools::names(), true));
     }
 
     /**
@@ -91,7 +97,7 @@ class access_policy implements access_policy_interface {
     }
 
     /**
-     * Whether the user is a trainer in at least one course or has full access.
+     * Whether the user is a trainer in general, see trainer_access::anywhere().
      *
      * @param int $userid User id.
      * @return bool

@@ -50,4 +50,14 @@ if ($hassiteconfig) {
         30,
         PARAM_INT
     ));
+
+    $settings->add(new admin_setting_configtextarea(
+        'local_mcp4ccs/hiddentools',
+        new lang_string('hiddentools', 'local_mcp4ccs'),
+        new lang_string('hiddentools_desc', 'local_mcp4ccs'),
+        \local_mcp4ccs\local\hidden_tools::default_setting(),
+        PARAM_RAW_TRIMMED,
+        60,
+        15
+    ));
 }
