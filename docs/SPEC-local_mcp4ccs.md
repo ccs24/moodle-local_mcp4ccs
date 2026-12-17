@@ -25,7 +25,7 @@ Plugin nie zmienia niczego w interfejsie Moodle widocznym dla uczestnika. Nie ma
  
 | Capability | Kontekst | Domyślnie | Opis |
 |---|---|---|---|
-| `local/mcp4ccs:read` | course | teacher, editingteacher, manager | dostęp trenera: odczyt treści tego kursu przez `mcp4ccs_*`; posiadanie w co najmniej jednym kursie czyni użytkownika trenerem w rozumieniu polityki (sekcja 5) |
+| `local/mcp4ccs:read` | course | teacher, editingteacher, manager | dostęp trenera w tym kursie (sekcja 5) |
 | `local/mcp4ccs:readcontent` | module | student, teacher, editingteacher, manager | odczyt treści aktywności przez narzędzia MCP; „Zabroń” w aktywności wyklucza ją z MCP |
 | `local/mcp4ccs:fullmcp` | system | manager | pełny dostęp MCP bez `local/mcp4ccs:read` (sekcja 5) |
  
@@ -35,7 +35,7 @@ Rejestracja przez `classes/mcp/provider.php` implementujący `\local_mcp\extensi
  
 Wspólne zasady:
 - `get_required_capability()` zwraca `local/mcp4ccs:readcontent`, `resolve_context()` zwraca kontekst modułu (dla narzędzi kursowych — kontekst kursu i sprawdzenie per moduł w `execute()`).
-- Każde narzędzie czytające treść wymaga `local/mcp4ccs:read` w kontekście kursu, którego dotyczy wywołanie (`local\content_access`). Trener w kursie X, który jest studentem w kursie Y, nie czyta przez `mcp4ccs_*` treści kursu Y. Wyjątek: `mcp4ccs_whoami`.
+- Każde narzędzie czytające treść wymaga statusu trenera w kursie, którego dotyczy wywołanie (`local\content_access`, sekcja 5). Trener w kursie X, który jest studentem w kursie Y, nie czyta przez `mcp4ccs_*` treści kursu Y. Wyjątek: `mcp4ccs_whoami`.
 - Wpis, strona wiki lub plik nieistniejący i niedostępny dają ten sam błąd `not_found` (bez ujawniania, czy obiekt istnieje).
 - W `execute()` dodatkowo: `get_fast_modinfo($courseid, $userid)->get_cm($cmid)->uservisible` oraz capability `view` danego modułu (np. `mod/page:view`, `mod/resource:view`, `mod/supervideo:view`).
 - Treści pisane przez innych użytkowników (Database, Glossary, Wiki) zwracaj przez `\local_mcp\security\untrusted_content::text()` i bez imion/nazwisk autorów.
@@ -46,7 +46,7 @@ Wspólne zasady:
  
 | Narzędzie | Wejście | Zwraca |
 |---|---|---|
-| `mcp4ccs_whoami` | `offset`, `limit` (opcjonalnie) | Konto, jako które działa połączenie: `wwwroot`, użytkownik, `is_trainer`, kursy z aktywnym zapisem (role, grupy, `has_read`). Tylko dane własne; inne argumenty są ignorowane |
+| `mcp4ccs_whoami` | `offset`, `limit` (opcjonalnie) | Konto, jako które działa połączenie: `wwwroot`, użytkownik, `is_trainer`, kursy z aktywnym zapisem (role, grupy, `has_read`, `is_trainer_here`). Tylko dane własne; inne argumenty są ignorowane |
 | `mcp4ccs_course_outline` | `courseid` | Widok kursu według uprawnień wywołującego: sekcje (nazwa, podsumowanie), aktywności (nazwa, typ, `cmid`, intro jako tekst), treść etykiet, z respektowaniem widoczności i ograniczeń dostępu. Przy aktywnościach z dostępną treścią podpowiedź, którym narzędziem ją przeczytać |
 | `mcp4ccs_file_list` | `courseid` lub `cmid` | Pliki z: `mod_resource`, `mod_folder`, plików osadzonych w Page/Book/etykietach (obszary `content`, `intro`, `chapter`), załączników opisu zadań (`mod_assign`, obszar `introattachment`). Dla każdego: `fileid` (nieprzezroczysty, podpisany), nazwa, mimetype, rozmiar, `cmid`, czy tekst jest dostępny |
 | `mcp4ccs_file_read` | `fileid`, `offset`, `limit` | Tekst z pliku ze stronicowaniem i znacznikami stron/slajdów |
@@ -101,8 +101,12 @@ Etap 2: adapter `mod_lessonvideo` (rozdziały z `lessonvideo_chapters` jako spis
 ## 5. Polityka dostępu: tylko trenerzy
  
 - `lib.php`: `function local_mcp4ccs_mcp_access_policy(): \local_mcp\extension\access_policy_interface` zwracający `\local_mcp4ccs\mcp\access_policy` (interfejs ma metody `tool_visible(int $userid, string $tool, bool $write): bool` i `authorize_tool(int $userid, string $tool, bool $write, context $context, array $args): void`).
-- **Trener** = administrator serwisu, albo posiadacz `local/mcp4ccs:fullmcp` w kontekście systemu, albo posiadacz `local/mcp4ccs:read` w co najmniej jednym kursie, także przez rolę w kategorii (`get_user_capability_course()`). Wynik keszowany w ramach żądania.
-- Trener widzi wszystkie narzędzia `local_mcp` i `mcp4ccs_*`, odczytu i zapisu; `authorize_tool()` niczego nie blokuje. O tym, co może zrobić, decydują uprawnienia Moodle sprawdzane przez `local_mcp` przy każdym wywołaniu, a w `mcp4ccs_*` także zasady z sekcji 4.
+- **Trener w kursie** = `local/mcp4ccs:read` w kontekście kursu **oraz** możliwość wejścia do kursu: aktywny zapis albo `moodle/course:view`, i `can_access_course()`. Zawieszony lub zakończony zapis odbiera status, także gdy kurs wpuszcza gości. Administrator serwisu i posiadacz `local/mcp4ccs:fullmcp` w kontekście systemu mają status zawsze.
+- **Trener ogólnie** (czy widzi listę narzędzi) = trener w co najmniej jednym kursie, administrator albo `fullmcp`.
+- Jedno miejsce prawdy dla polityki, `content_access` i `whoami`: `classes/local/trainer_access.php`, z cache na czas żądania.
+- Trener widzi wszystkie narzędzia `local_mcp` i `mcp4ccs_*`, odczytu i zapisu. `authorize_tool()` odrzuca wywołanie dotyczące kursu, w którym nie jest trenerem, dla narzędzi każdej wtyczki. Kurs wynika z kontekstu wywołania (kurs, moduł, blok) i z argumentów `courseid`, `cmid`, `cmids`, `contextid` (także z przedrostkiem, np. `sourcecmid`).
+- Kontekst systemu, kategorii i użytkownika: bez dodatkowej blokady, decydują uprawnienia Moodle sprawdzane przez `local_mcp`.
+- Konsultantów zapisujemy na kurs z rolą prowadzącego. Rola w kategorii nie jest osobno wspierana: samo `local/mcp4ccs:read` w kategorii nie czyni trenerem (osoba z `moodle/course:view` w kategorii spełnia warunek wejścia do kursu).
 - Pozostali (studenci): `tools/list` zawiera tylko `mcp4ccs_whoami`, każde inne narzędzie → `permission_denied`.
 - Narzędzie publiczne rozpoznawane po providerze, nie po prefiksie nazwy.
 - Polityka defensywna: błąd sprawdzania nie blokuje administratora ani posiadacza `fullmcp`; pozostali są wtedy traktowani jak studenci.
@@ -187,3 +191,5 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **Rezygnacja z External API (decyzja właściciela, 2026-12-17)** — narzędzia zostają providerami `local_mcp`. Z planu M5 zostają: `whoami`, ujednolicenie błędów, a w kolejnych krokach `lesson_read` i porządki H5P.
 - **`whoami` bez `require_capability` (zatwierdzony wyjątek, 2026-12-17)** — narzędzie zwraca tylko dane własne wywołującego. `local_mcp` odrzuca pusty ciąg jako capability, dlatego narzędzie podaje `moodle/user:viewdetails` w kontekście własnego użytkownika, które `capability_guard` zawsze przepuszcza dla własnego konta.
 - **Jednakowy błąd (2026-12-17)** — `data_read`, `wiki_read`, `file_read`: obiekt nieistniejący i niedostępny → `not_found` z tym samym komunikatem. `file_read` sprawdza dostęp już w `resolve_context()`, bo `local_mcp` odpowiedziałby wcześniej `permission_denied`. Użytkownik bez dostępu trenera dostaje zawsze `permission_denied`.
+- **Dostęp per kurs (decyzja właściciela, 2026-12-17, M9)** — trener w kursie X, który w kursie Y jest studentem albo nikim, nie dostaje w Y żadnego narzędzia, także narzędzi `local_mcp`. Zawieszony zapis odbiera dostęp. Konsultanci są zapisywani na kurs z rolą prowadzącego.
+- **`whoami`, kursy z nieaktywnym zapisem (M9)** — lista obejmuje aktywne zapisy oraz kursy, w których wywołujący ma `local/mcp4ccs:read`, ale zapis jest zawieszony lub zakończony (`has_read` = tak, `is_trainer_here` = nie). Zawieszonych zapisów studenta nie pokazujemy.
