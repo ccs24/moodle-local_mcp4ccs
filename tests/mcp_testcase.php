@@ -128,6 +128,35 @@ abstract class mcp_testcase extends advanced_testcase {
     }
 
     /**
+     * Call a WRITE tool and confirm its preview.
+     *
+     * @param int $userid User.
+     * @param string $tool Tool name.
+     * @param array $args Arguments.
+     * @return array{0: array, 1: array, 2: string} Preview, result of the write, used confirmation token.
+     */
+    protected function write(int $userid, string $tool, array $args): array {
+        $pending = $this->call($userid, $tool, $args, 'write');
+        $this->assertTrue($pending['confirmation_required']);
+        $token = $pending['confirmation_token'];
+        return [$pending['preview'], $this->call($userid, $tool, $args + ['confirmation_token' => $token], 'write'), $token];
+    }
+
+    /**
+     * User with the course creator role in a category and no courses.
+     *
+     * @param int $categoryid Category.
+     * @return stdClass User.
+     */
+    protected function create_coursecreator(int $categoryid): stdClass {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'coursecreator'], MUST_EXIST);
+        role_assign($roleid, $user->id, \context_coursecat::instance($categoryid)->id);
+        return $user;
+    }
+
+    /**
      * Assert that a call fails with the given machine code.
      *
      * @param string $code Expected api_exception machine code.

@@ -37,5 +37,5 @@ $string['pdftotextmissing'] = 'pdftotext nie jest dostępny pod wskazaną ście�
 $string['pdftotextpath'] = 'Ścieżka do pdftotext';
 $string['pdftotextpath_desc'] = 'pdftotext z pakietu poppler-utils, używany do odczytu plików PDF.';
 $string['pluginname'] = 'MCP dla CCS';
-$string['privacy:metadata'] = 'Wtyczka MCP dla CCS nie przechowuje danych osobowych. Odczytuje jedynie treść kursu na potrzeby narzędzi MCP z local_mcp.';
+$string['privacy:metadata'] = 'Wtyczka MCP dla CCS nie przechowuje danych osobowych. Odczytuje i zmienia jedynie treści Moodle na potrzeby narzędzi MCP udostępnianych przez local_mcp.';
 $string['taskextractpending'] = 'Wyodrębnianie tekstu z nowych plików kursów dla MCP';

@@ -37,5 +37,5 @@ $string['pdftotextmissing'] = 'pdftotext is not available at the configured path
 $string['pdftotextpath'] = 'Path to pdftotext';
 $string['pdftotextpath_desc'] = 'pdftotext from poppler-utils, used to read PDF files.';
 $string['pluginname'] = 'MCP for CCS';
-$string['privacy:metadata'] = 'The MCP for CCS plugin does not store any personal data. It only reads course content for MCP tools provided by local_mcp.';
+$string['privacy:metadata'] = 'The MCP for CCS plugin does not store any personal data. It only reads and changes Moodle content for MCP tools provided through local_mcp.';
 $string['taskextractpending'] = 'Extract text from new course files for MCP';

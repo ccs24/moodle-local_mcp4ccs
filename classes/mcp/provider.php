@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * MCP read tool provider, discovered automatically by local_mcp.
+ * MCP tool provider, discovered automatically by local_mcp.
  *
  * @package   local_mcp4ccs
  * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
@@ -25,6 +25,7 @@
 namespace local_mcp4ccs\mcp;
 
 use local_mcp\extension\read_provider_interface;
+use local_mcp\extension\write_provider_interface;
 use local_mcp4ccs\mcp\tool\course_outline;
 use local_mcp4ccs\mcp\tool\file_list;
 use local_mcp4ccs\mcp\tool\data_list;
@@ -38,9 +39,9 @@ use local_mcp4ccs\mcp\tool\wiki_list;
 use local_mcp4ccs\mcp\tool\wiki_read;
 
 /**
- * Registers the read-only MCP tools of this plugin. The plugin never provides WRITE tools.
+ * Registers the MCP tools of this plugin. WRITE tools extend write_tool.
  */
-final class provider implements read_provider_interface {
+final class provider implements read_provider_interface, write_provider_interface {
     /**
      * Read tools exposed to local_mcp.
      *
@@ -59,6 +60,16 @@ final class provider implements read_provider_interface {
             new glossary_read(),
             new wiki_list(),
             new wiki_read(),
+        ];
+    }
+
+    /**
+     * WRITE tools exposed to local_mcp.
+     *
+     * @return \local_mcp\write\tool_interface[]
+     */
+    public function get_write_tools(): array {
+        return [
         ];
     }
 }
