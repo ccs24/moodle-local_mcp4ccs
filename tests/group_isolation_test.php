@@ -30,6 +30,7 @@ require_once(__DIR__ . '/mcp_testcase.php');
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \local_mcp4ccs\local\data_entries
  * @covers    \local_mcp4ccs\local\wiki_pages
+ * @covers    \local_mcp4ccs\mcp\access_policy
  */
 final class group_isolation_test extends mcp_testcase {
     /** @var stdClass Course. */
@@ -55,7 +56,8 @@ final class group_isolation_test extends mcp_testcase {
     protected function setUp(): void {
         parent::setUp();
         $gen = $this->getDataGenerator();
-        $this->course = $gen->create_course();
+        // Groups are set on the activities only, not on the course.
+        $this->course = $gen->create_course(['groupmode' => NOGROUPS, 'groupmodeforce' => 0]);
         $this->groupa = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Grupa A']);
         $this->groupb = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Grupa B']);
         $this->studenta = (int)$gen->create_and_enrol($this->course, 'student')->id;
@@ -153,5 +155,75 @@ final class group_isolation_test extends mcp_testcase {
         $listb = $this->call($this->studentb, 'mcp4ccs_wiki_list', ['cmid' => $cmid]);
         $this->assertSame([], $listb['subwikis']);
         $this->assert_call_fails('permission_denied', $this->studentb, 'mcp4ccs_wiki_read', $args);
+    }
+
+    /**
+     * The setup checked on px24.pl: group mode on the activity only, no grouping, three entries for all
+     * participants and one for group A. Student B and a student without a group get the same three.
+     *
+     * @return void
+     */
+    public function test_data_activity_group_mode_with_several_entries(): void {
+        $this->setAdminUser();
+        $gen = $this->getDataGenerator();
+        $nogroup = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $data = $gen->create_module('data', ['course' => $this->course->id, 'groupmode' => SEPARATEGROUPS,
+            'groupingid' => 0]);
+        $datagen = $gen->get_plugin_generator('mod_data');
+        $field = $datagen->create_field((object)['name' => 'Branża', 'type' => 'text'], $data)->field->id;
+        $common = [];
+        foreach (['Logistyka', 'Produkcja', 'Handel'] as $name) {
+            $common[] = (int)$datagen->create_entry($data, [$field => $name], 0);
+        }
+        $onlya = (int)$datagen->create_entry($data, [$field => 'Farmacja'], (int)$this->groupa->id);
+        $cmid = (int)$data->cmid;
+
+        $lista = $this->call($this->studenta, 'mcp4ccs_data_list', ['cmid' => $cmid]);
+        $this->assertEqualsCanonicalizing([...$common, $onlya], array_column($lista['entries'], 'recordid'));
+
+        foreach ([$this->studentb, $nogroup] as $userid) {
+            $context = \context_module::instance($cmid);
+            $this->assertFalse(has_capability('moodle/site:accessallgroups', $context, $userid));
+            $list = $this->call($userid, 'mcp4ccs_data_list', ['cmid' => $cmid]);
+            $this->assertEqualsCanonicalizing($common, array_column($list['entries'], 'recordid'));
+            $this->assertSame(3, $list['total']);
+
+            $search = $this->call($userid, 'mcp4ccs_data_list', ['cmid' => $cmid, 'search' => 'Farmacja']);
+            $this->assertSame([], $search['entries']);
+            $this->assertSame(0, $search['total']);
+
+            $args = ['cmid' => $cmid, 'recordid' => $onlya];
+            $this->assert_call_fails('permission_denied', $userid, 'mcp4ccs_data_read', $args);
+        }
+    }
+
+    /**
+     * The local_mcp forum tools allowed for participants by default do not return group A discussions to others.
+     *
+     * @return void
+     */
+    public function test_allowed_forum_tools_hide_other_group(): void {
+        $this->setAdminUser();
+        $gen = $this->getDataGenerator();
+        $nogroup = (int)$gen->create_and_enrol($this->course, 'student')->id;
+        $forum = $gen->create_module('forum', ['course' => $this->course->id, 'groupmode' => SEPARATEGROUPS]);
+        $forumgen = $gen->get_plugin_generator('mod_forum');
+        $record = ['course' => $this->course->id, 'forum' => $forum->id, 'userid' => $this->studenta];
+        $onlya = $forumgen->create_discussion($record + ['name' => 'Wątek grupy A', 'groupid' => $this->groupa->id]);
+        $common = $forumgen->create_discussion($record + ['name' => 'Wątek wspólny', 'groupid' => -1]);
+        $forumgen->create_post(['discussion' => $onlya->id, 'userid' => $this->studenta, 'message' => 'Post grupy A']);
+        $listargs = ['cmid' => (int)$forum->cmid];
+        $postargs = ['discussionid' => (int)$onlya->id];
+
+        $lista = $this->call($this->studenta, 'forum_list_discussions', $listargs);
+        $this->assertEqualsCanonicalizing([(int)$onlya->id, (int)$common->id], array_column($lista['discussions'], 'id'));
+        $this->assertCount(2, $this->call($this->studenta, 'forum_get_posts', $postargs)['posts']);
+
+        foreach ([$this->studentb, $nogroup] as $userid) {
+            $this->assertContains('forum_list_discussions', $this->list_tools($userid));
+            $list = $this->call($userid, 'forum_list_discussions', $listargs);
+            $this->assertSame([(int)$common->id], array_column($list['discussions'], 'id'));
+            $this->assert_call_fails('permission_denied', $userid, 'forum_get_posts', $postargs);
+        }
     }
 }
