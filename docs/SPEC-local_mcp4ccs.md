@@ -61,6 +61,9 @@ Wspólne zasady:
 | `mcp4ccs_grading_queue` | `courseid`, `offset`, `limit` (domyślnie 50 zadań) | Zadania kursu, w których wywołujący ma `mod/assign:grade` (widoczne dla niego): termin, metoda oceniania (`simple`, `rubric`, inna), przepływ oceniania, liczba prac do oceny i lista prac (`userid`, imię i nazwisko, czas zmiany zgłoszenia, stan przepływu) z uwzględnieniem grup oddzielnych. Najpierw zadania z najstarszą nieocenioną pracą |
 | `mcp4ccs_rubric_create` (zapis) | `cmid`, `name`, `description`, `criteria` (opis, poziomy: opis i punkty), `options` | Rubryka jako metoda oceniania zadania, status gotowa. Nie zastępuje istniejącego formularza. Uprawnienie `moodle/grade:managegradingforms` |
 | `mcp4ccs_rubric_grade` (zapis) | `cmid`, `userid`, `criteria` (kryterium: id lub numer; poziom: id lub punkty; uwaga), `feedback`, `expected_timemodified`, `workflowstate` | Ocena rubryką przez `assign::save_grade()`, jak formularz oceniania. Uprawnienie `mod/assign:grade` |
+| `mcp4ccs_folder_create` (zapis) | kurs, `section`, `name`, `intro`, `files` (`filename`, `file_base64`), `display` (`page`/`inline`), `visible` | Folder z plikami przez `add_moduleinfo()`. Uprawnienia `moodle/course:manageactivities` i `mod/folder:addinstance` |
+| `mcp4ccs_supervideo_create` (zapis) | kurs, `section`, `name`, `videourl` (Vimeo, YouTube), `intro`, `completion_percent`, `visible` | Aktywność Super Video; źródło rozpoznane z tekstu adresu. Rejestrowane tylko, gdy `mod_supervideo` jest zainstalowany |
+| `mcp4ccs_course_completion_set` (zapis) | kurs, `activities` (cmid), `aggregation` (`all`/`any`) | Aktywności wymagane do ukończenia kursu; zastępuje kryteria aktywności, inne typy kryteriów zostają. Uprawnienie `moodle/course:update` |
  
 ### 4.0 Narzędzia zapisu
  
@@ -78,6 +81,15 @@ Wspólne zasady:
 - **Kolejka**: warunek z `assign::count_submissions_need_grading_with_groups()`: zgłoszenie `submitted`, ostatnia próba, aktywny zapis, brak oceny lub zmiana po ocenie. Grupy: przy grupach oddzielnych bez `moodle/site:accessallgroups` wszystkie grupy wywołującego (strona oceniania pokazuje jedną wybraną).
 - **Nieobsługiwane** (odmowa z komunikatem, w kolejce bez listy prac): zgłoszenia grupowe, anonimowe, ocenianie przez wielu oceniających.
  
+### 4.0.2 Kurs po nazwie skróconej, aktywności i ukończenie (M12)
+
+- **Kurs**: każde narzędzie `mcp4ccs_*` z parametrem kursu przyjmuje `courseid` albo `shortname` (dokładnie jeden; `file_list` dokładnie jeden z `courseid`, `shortname`, `cmid`). `shortname` dopasowywany dokładnie, bez rozróżniania wielkości liter (`classes/local/course_ref.php`). Brak kursu → `permission_denied`, ten sam kod co kurs bez statusu trenera. Wynik i podgląd zawierają `course` (`id`, `shortname`, `fullname`). Polityka bierze kurs z kontekstu, który zwraca `resolve_context()`, więc `shortname` nie wymagał zmian w `authorize_tool()`.
+- **Aktywności** (`activity_create_tool`): `prepare_new_moduleinfo_data()` + `add_moduleinfo()`, jak formularz aktywności; domyślne ukończenie z ustawień kursu. Sekcja musi istnieć (bez tworzenia nowych). Widoczność domyślnie jak sekcja.
+- **Pliki folderu**: format `local_mcp` (`resource_create_activity`): `filename` + `file_base64` (Base64 lub data URI, do 40 MB po zdekodowaniu), dekodowanie przez `local_mcp\course\activity_upload::decode()`, pliki w obszarze szkiców użytkownika, potem `mod_folder/content`. Limit rozmiaru: `get_user_max_upload_file_size()` dla kursu. Nazwy unikalne bez rozróżniania wielkości liter. Do 50 plików w wywołaniu.
+- **Super Video 3.4.3**: `origem` = `vimeo`/`youtube`, `videourl` = adres, rozpoznanie przez `mod_supervideo\util\source_url_parser` (Vimeo z hashem w ścieżce lub `?h=`). Pozostałe pola jak domyślne w formularzu: `showcontrols`, `autoplay` z ustawień wtyczki, `grade_approval` 0, `completionpercent` 0, bez znaczników i napisów. `completion_percent` ustawia ukończenie automatyczne. Uwaga: dla YouTube sam `supervideo_add_instance()` pobiera rozmiar odtwarzacza z `youtube.com/oembed` (tak samo przy formularzu); narzędzie niczego nie pobiera.
+- **Ukończenie kursu**: jak `course/completion.php` (`completion_criteria_activity::update_config()`, `completion_aggregation` dla typu aktywności, zdarzenie `course_completion_updated`), z tą różnicą, że usuwane są tylko kryteria aktywności, a nie wszystkie. Odmowa, gdy `completion_info::is_course_locked()` (są wiersze `course_completion_crit_compl`).
+- **Odblokowanie oceny (sprawdzone w M12)**: ocena w stanie `readyforrelease` → `assign_set_marking_workflow` (`state` = `inmarking`, `expected_state` = `readyforrelease`) → ponowne `mcp4ccs_rubric_grade`. To zalecana kolejność. Działa dla roli z `mod/assign:reviewgrades` lub `managegrades` (domyślnie `editingteacher`).
+
 ### 4.1 Pliki — wyciąganie tekstu
  
 - Klasa `\local_mcp4ccs\extract\manager` ze strategiami:
@@ -126,7 +138,7 @@ Etap 2: adapter `mod_lessonvideo` (rozdziały z `lessonvideo_chapters` jako spis
 - **Trener w kursie** = `local/mcp4ccs:read` w kontekście kursu **oraz** możliwość wejścia do kursu: aktywny zapis albo `moodle/course:view`, i `can_access_course()`. Zawieszony lub zakończony zapis odbiera status, także gdy kurs wpuszcza gości. Administrator serwisu i posiadacz `local/mcp4ccs:fullmcp` w kontekście systemu mają status zawsze.
 - **Trener ogólnie** (czy widzi listę narzędzi) = trener w co najmniej jednym kursie, osoba z `moodle/course:create` w co najmniej jednej kategorii, administrator albo `fullmcp`. Prawo tworzenia kursów nie daje dostępu do istniejących kursów.
 - Jedno miejsce prawdy dla polityki, `content_access` i `whoami`: `classes/local/trainer_access.php`, z cache na czas żądania.
-- Trener widzi narzędzia `local_mcp` i `mcp4ccs_*`, odczytu i zapisu, oprócz narzędzi z ustawienia `hiddentools` (administracyjne; wywołanie → `permission_denied`). Administrator i `fullmcp` widzą wszystkie. `authorize_tool()` odrzuca wywołanie dotyczące kursu, w którym nie jest trenerem, dla narzędzi każdej wtyczki. Kurs wynika z kontekstu wywołania (kurs, moduł, blok) i z argumentów `courseid`, `cmid`, `cmids`, `contextid` (także z przedrostkiem, np. `sourcecmid`).
+- Trener widzi narzędzia `local_mcp` i `mcp4ccs_*`, odczytu i zapisu, oprócz narzędzi ukrytych (lista domyślna i ustawienia `hiddentools_extra`, `hiddentools_shown`) (administracyjne; wywołanie → `permission_denied`). Administrator i `fullmcp` widzą wszystkie. `authorize_tool()` odrzuca wywołanie dotyczące kursu, w którym nie jest trenerem, dla narzędzi każdej wtyczki. Kurs wynika z kontekstu wywołania (kurs, moduł, blok) i z argumentów `courseid`, `cmid`, `cmids`, `contextid` (także z przedrostkiem, np. `sourcecmid`).
 - Kontekst systemu, kategorii i użytkownika: bez dodatkowej blokady, decydują uprawnienia Moodle sprawdzane przez `local_mcp`.
 - Konsultantów zapisujemy na kurs z rolą prowadzącego. Rola w kategorii nie jest osobno wspierana: samo `local/mcp4ccs:read` w kategorii nie czyni trenerem (osoba z `moodle/course:view` w kategorii spełnia warunek wejścia do kursu).
 - Pozostali (studenci): `tools/list` zawiera tylko `mcp4ccs_whoami`, każde inne narzędzie → `permission_denied`.
@@ -137,7 +149,7 @@ Etap 2: adapter `mod_lessonvideo` (rozdziały z `lessonvideo_chapters` jako spis
  
 `settings.php`:
 - Ścieżka `pdftotext`, maks. rozmiar pliku, timeout ekstrakcji.
-- `hiddentools`: narzędzia ukryte przed trenerami, jedna nazwa na linię. Domyślnie lista z `classes/local/hidden_tools.php`; puste pole niczego nie ukrywa.
+- `hiddentools_extra` i `hiddentools_shown` (od 0.6.0, zastępują `hiddentools`): ukryte = (lista domyślna z `classes/local/hidden_tools.php` ∪ dodatkowe) − wyjątki. Lista domyślna działa zawsze i zmienia się z wtyczką.
 - Czy udostępniać transkrypcję, gdy w supervideo wyłączono `transcriptenabled` (domyślnie: nie).
  
 Strona diagnostyczna (admin): dostępność `pdftotext`, wersja `local_mcp`, wykryte integracje (supervideo z informacją, czy obsługuje transkrypcje Vimeo), stan cache ekstrakcji, lista narzędzi widocznych dla przykładowego studenta.
@@ -227,3 +239,8 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **Wyszukanie osoby (M10)** — tylko dokładne dopasowanie, bez listowania użytkowników serwisu. Wynik zawiera też role możliwe do nadania, bo `enrol_user` wymaga `roleid`, a żadne narzędzie widoczne dla trenera go nie podaje.
 - **`course_outline`, quiz i lekcja (M10)** — podpowiedzi `get_quiz` i `lesson_get_navigation`. Przy lekcji tylko dla osób z `mod/lesson:edit`, bo tego wymaga narzędzie; prowadzący bez prawa edycji dostałby odmowę.
 - **`whoami`, `client_hint` (M10)** — klienci MCP zapamiętują listę narzędzi, dlatego odpowiedź przypomina o jej odświeżeniu, w języku użytkownika.
+- **Nowa konstrukcja ukrywania (decyzja właściciela, 2026-12-18, M12)** — lista domyślna działa zawsze; `hiddentools_extra` dodaje, `hiddentools_shown` odsłania. Migracja w `db/upgrade.php` (2026121800) porównuje zapisane `hiddentools` z listą domyślną 0.4.0 (`DEFAULTS_040`): nadmiar → dodatkowe, brak → wyjątki; potem usuwa stare ustawienie. Nazwy dodane do listy domyślnej później (`create_course`, `bulk_create_courses`) nie trafiają do wyjątków. Ponowne uruchomienie niczego nie zmienia.
+- **Grupy w kolejce (M12)** — każda praca ma `groups`: nazwy grup uczestnika widocznych dla oceniającego (grupy oddzielne bez `accessallgroups`: tylko własne grupy oceniającego; inaczej wszystkie grupy kursu z grupowania aktywności).
+- **Kurs po nazwie skróconej (decyzja właściciela, 2026-12-18, M12)** — zob. 4.0.2. Gdy kilka kursów pasuje bez względu na wielkość liter, wygrywa dokładna pisownia; inaczej `permission_denied`.
+- **Super Video, rozmiar odtwarzacza (M12)** — formularz ma domyślnie `playersize` = 1, czyli wartość spoza listy (przeglądarka wysłałaby pierwszą opcję, „PDF”). Narzędzie zapisuje `16x9`; dla Vimeo pole jest ukryte, dla YouTube Super Video i tak je nadpisuje.
+- **Ukończenie kursu: sposób łączenia (M12)** — `aggregation` dotyczy kryteriów aktywności (`activity_aggregation` w formularzu). Ogólny sposób łączenia kryteriów kursu zostaje bez zmian.

@@ -27,14 +27,16 @@ namespace local_mcp4ccs\mcp\tool;
 use cm_info;
 use context;
 use context_module;
-use local_mcp\exception\api_exception;
-use local_mcp\read\tool\base_tool;
-use local_mcp\security\authenticated_identity;
 use local_mcp4ccs\extract\manager;
 use local_mcp4ccs\extract\result;
 use local_mcp4ccs\local\content_access;
+use local_mcp4ccs\local\course_ref;
 use local_mcp4ccs\local\file_source;
 use local_mcp4ccs\local\fileid;
+use local_mcp4ccs\local\preview_labels;
+use local_mcp\exception\api_exception;
+use local_mcp\read\tool\base_tool;
+use local_mcp\security\authenticated_identity;
 
 /**
  * Lists course files whose text can be read with mcp4ccs_file_read.
@@ -69,7 +71,7 @@ final class file_list extends base_tool {
     public function get_description(): string {
         return 'Use to find course materials stored as files (PDF, Word, PowerPoint, Excel, text): files of File and '
             . 'Folder resources, files embedded in Pages, Books and labels, and assignment description attachments. '
-            . 'Give exactly one of courseid (whole course) or cmid (one activity). Each file has a fileid for '
+            . 'Give exactly one of courseid or shortname (whole course) or cmid (one activity). Each file has a fileid for '
             . 'mcp4ccs_file_read; text_available says whether its text can be read.';
     }
 
@@ -79,8 +81,7 @@ final class file_list extends base_tool {
      * @return array
      */
     public function get_input_schema(): array {
-        return $this->object_schema([
-            'courseid' => ['type' => 'integer', 'minimum' => 1],
+        return $this->object_schema(course_ref::properties() + [
             'cmid' => ['type' => 'integer', 'minimum' => 1],
             'offset' => ['type' => 'integer', 'minimum' => 0],
             'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500,
@@ -105,16 +106,16 @@ final class file_list extends base_tool {
      * @throws api_exception
      */
     public function resolve_context(array $arguments): context {
-        $hascourse = isset($arguments['courseid']);
+        $hascourse = course_ref::given($arguments);
         if ($hascourse === isset($arguments['cmid'])) {
             throw new api_exception(
                 'invalid_params',
                 400,
-                'Give exactly one of courseid or cmid.',
-                ['path' => 'arguments', 'reason' => 'exactly one of courseid, cmid']
+                'Give exactly one of courseid, shortname or cmid.',
+                ['path' => 'arguments', 'reason' => 'exactly one of courseid, shortname, cmid']
             );
         }
-        return $hascourse ? $this->course_context((int)$arguments['courseid'])
+        return $hascourse ? course_ref::context($arguments)
             : context_module::instance((int)$arguments['cmid'], MUST_EXIST);
     }
 
@@ -131,15 +132,16 @@ final class file_list extends base_tool {
         if (isset($arguments['cmid'])) {
             $cm = content_access::require_cm((int)$arguments['cmid'], $userid);
             $cms = [$cm];
-            $response = ['cmid' => (int)$cm->id, 'name' => content_access::name($cm), 'url' => content_access::url($cm)];
+            $response = ['course' => preview_labels::course($cm->get_course()), 'cmid' => (int)$cm->id,
+                'name' => content_access::name($cm), 'url' => content_access::url($cm)];
         } else {
-            $course = get_course((int)$arguments['courseid']);
+            $course = course_ref::course($arguments);
             content_access::require_course($course, $userid);
             $cms = array_filter(
                 get_fast_modinfo($course, $userid)->get_cms(),
                 fn(cm_info $cm) => isset(file_source::AREAS[$cm->modname]) && content_access::can_read($cm, $userid)
             );
-            $response = ['courseid' => (int)$course->id];
+            $response = ['course' => preview_labels::course($course), 'courseid' => (int)$course->id];
         }
 
         $files = [];

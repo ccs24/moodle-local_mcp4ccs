@@ -26,7 +26,7 @@ namespace local_mcp4ccs;
  */
 final class upgrade_test extends \advanced_testcase {
     /**
-     * The allow-list setting is removed, other settings stay; repeating the step is safe.
+     * The allow-list setting is removed, the hidden tools are migrated, other settings stay; repeating is safe.
      *
      * @return void
      */
@@ -38,6 +38,8 @@ final class upgrade_test extends \advanced_testcase {
         set_config('allowedtools', 'page_get_content', 'local_mcp4ccs');
         set_config('maxfilesize', 7, 'local_mcp4ccs');
         $this->assertSame('page_get_content', get_config('local_mcp4ccs', 'allowedtools'));
+        $saved = array_merge(\local_mcp4ccs\local\hidden_tools::DEFAULTS_040, ['create_section']);
+        set_config('hiddentools', implode("\n", $saved), 'local_mcp4ccs');
 
         for ($run = 1; $run <= 2; $run++) {
             set_config('version', 2026121700, 'local_mcp4ccs');
@@ -46,7 +48,10 @@ final class upgrade_test extends \advanced_testcase {
             unset_config('upgraderunning');
             $this->assertFalse(get_config('local_mcp4ccs', 'allowedtools'));
             $this->assertSame('7', get_config('local_mcp4ccs', 'maxfilesize'));
-            $this->assertEquals(2026121701, get_config('local_mcp4ccs', 'version'));
+            $this->assertFalse(get_config('local_mcp4ccs', 'hiddentools'));
+            $this->assertSame('create_section', get_config('local_mcp4ccs', 'hiddentools_extra'));
+            $this->assertSame('', get_config('local_mcp4ccs', 'hiddentools_shown'));
+            $this->assertEquals(2026121800, get_config('local_mcp4ccs', 'version'));
         }
     }
 }

@@ -120,6 +120,31 @@ final class assign_grading {
     }
 
     /**
+     * Names of the groups the grader may see in this assignment, by id: the grader's own groups in separate groups
+     * mode without moodle/site:accessallgroups, otherwise all groups of the course (of the activity's grouping).
+     *
+     * @param assign $assign Assignment.
+     * @param int $userid Grader.
+     * @return array<int, string>
+     */
+    public static function visible_groups(assign $assign, int $userid): array {
+        $cm = $assign->get_course_module();
+        $allowed = self::allowed_groups($assign, $userid);
+        $groups = groups_get_all_groups($assign->get_course()->id, 0, (int)$cm->groupingid, 'g.id, g.name');
+        $names = [];
+        foreach ($groups as $group) {
+            if ($allowed === null || in_array((int)$group->id, $allowed, true)) {
+                $names[(int)$group->id] = format_string(
+                    $group->name,
+                    true,
+                    ['context' => $assign->get_context(), 'escape' => false]
+                );
+            }
+        }
+        return $names;
+    }
+
+    /**
      * Whether the grader may grade this participant: a participant of the assignment, in an allowed group.
      *
      * @param assign $assign Assignment.

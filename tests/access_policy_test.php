@@ -314,6 +314,9 @@ final class access_policy_test extends mcp_testcase {
     public function test_hidden_tools_exist(): void {
         $this->assertSame([], array_diff(hidden_tools::DEFAULTS, $this->list_tools((int)get_admin()->id)));
         $this->assertSame(hidden_tools::DEFAULTS, hidden_tools::names());
+        // The old setting no longer counts: the defaults always apply.
+        set_config('hiddentools', '', 'local_mcp4ccs');
+        $this->assertSame(hidden_tools::DEFAULTS, hidden_tools::names());
     }
 
     public function test_hidden_tool_is_denied_even_with_the_moodle_permission(): void {
@@ -324,22 +327,35 @@ final class access_policy_test extends mcp_testcase {
 
         $this->assertNotContains('get_site_config', $this->list_tools($teacher));
         $this->assert_call_fails('permission_denied', $teacher, 'get_site_config', []);
-        foreach ([(int)get_admin()->id, (int)$this->fullmcp_user()->id] as $userid) {
+        $fullmcp = (int)$this->fullmcp_user()->id;
+        foreach ([(int)get_admin()->id, $fullmcp] as $userid) {
             $this->assertContains('get_site_config', $this->list_tools($userid));
         }
         $this->assertIsArray($this->call((int)get_admin()->id, 'get_site_config', []));
 
-        // The setting applies at once.
-        set_config('hiddentools', "create_section\r\n  mcp4ccs_whoami\r\n", 'local_mcp4ccs');
+        // The settings apply at once: extra hides more tools, shown reveals default ones.
+        set_config('hiddentools_extra', "create_section\r\n  mcp4ccs_whoami\r\n", 'local_mcp4ccs');
+        set_config('hiddentools_shown', 'get_site_config, create_course', 'local_mcp4ccs');
         $tools = $this->list_tools($teacher);
         $this->assertContains('get_site_config', $tools);
+        $this->assertContains('create_course', $tools);
+        $this->assertNotContains('get_site_status', $tools);
         $this->assertNotContains('create_section', $tools);
         $this->assertContains('mcp4ccs_whoami', $tools);
+        $this->assert_call_fails('permission_denied', $teacher, 'create_section', ['courseid' => (int)$this->course->id,
+            'name' => 'X'], 'write');
         // The tool itself also requires a site admin, so only the policy is asked here.
         (new access_policy())->authorize_tool($teacher, 'get_site_config', false, context_system::instance(), []);
+        foreach ([(int)get_admin()->id, $fullmcp] as $userid) {
+            $this->assertContains('create_section', $this->list_tools($userid));
+        }
 
-        set_config('hiddentools', '', 'local_mcp4ccs');
-        $this->assertSame($this->list_tools((int)get_admin()->id), $this->list_tools($teacher));
+        set_config('hiddentools_extra', '', 'local_mcp4ccs');
+        set_config('hiddentools_shown', '', 'local_mcp4ccs');
+        $this->assertSame(
+            array_values(array_diff($this->list_tools((int)get_admin()->id), hidden_tools::DEFAULTS)),
+            $this->list_tools($teacher)
+        );
     }
 
     public function test_core_course_creation_tools_are_hidden_from_trainers(): void {
