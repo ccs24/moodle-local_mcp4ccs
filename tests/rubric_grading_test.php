@@ -532,6 +532,29 @@ final class rubric_grading_test extends mcp_testcase {
             'Oddzielne' => [$student => ['Alfa']]], $groups($teacher));
     }
 
+    public function test_grade_unlocked_by_marking_workflow_tool(): void {
+        $cmid = $this->assignment(['markingworkflow' => 1]);
+        $this->create_rubric($cmid);
+        $student = (int)$this->student->id;
+        $time = $this->submit($cmid, $student);
+        $args = $this->grade_args($cmid, $student, $time, ['workflowstate' => 'readyforrelease']);
+        $this->write($this->teacher, 'mcp4ccs_rubric_grade', $args);
+        $this->assert_call_fails('grade_locked', $this->teacher, 'mcp4ccs_rubric_grade', $args, 'write');
+
+        [, $result] = $this->write($this->teacher, 'assign_set_marking_workflow', ['cmid' => $cmid, 'userid' => $student,
+            'state' => 'inmarking', 'expected_state' => 'readyforrelease']);
+        $this->assertSame('inmarking', $result['state']);
+        [$preview, $result] = $this->write($this->teacher, 'mcp4ccs_rubric_grade', $this->grade_args(
+            $cmid,
+            $student,
+            $time,
+            ['criteria' => [['criterion' => 1, 'level' => 4], ['criterion' => 2, 'level' => 6]]]
+        ));
+        $this->assertSame(['before' => 'inmarking', 'after' => 'inmarking'], $preview['workflow']);
+        $this->assertSame('70.00', $preview['replaces_grade']);
+        $this->assertSame(['100.00', 'inmarking'], [$result['grade'], $result['workflowstate']]);
+    }
+
     public function test_tools_need_trainer_status_in_the_course(): void {
         $cmid = $this->assignment();
         $this->create_rubric($cmid);
