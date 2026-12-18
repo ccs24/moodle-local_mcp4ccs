@@ -26,7 +26,7 @@ namespace local_mcp4ccs\local;
 
 /**
  * Like local_mcp's untrusted_content::text(), but keeps the letter case: Moodle's html_to_text()
- * upper-cases <b>, <strong> and <th>, which changes the meaning of names and terms.
+ * upper-cases <b>, <strong>, <th> and headings, which changes the meaning of names and terms.
  */
 final class text {
     /**
@@ -38,6 +38,7 @@ final class text {
     public static function from_html(string $html): string {
         $html = preg_replace('~</?(?:b|strong)(?:\s[^>]*)?>~i', '', $html);
         $html = preg_replace('~<(/?)th\b~i', '<$1td', $html);
+        $html = preg_replace('~<(/?)h[1-6]\b~i', '<$1p', $html);
         return trim(html_to_text($html, 0, false));
     }
 }
