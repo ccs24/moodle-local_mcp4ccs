@@ -70,7 +70,7 @@ final class grading_queue extends base_tool {
     public function get_description(): string {
         return 'Use to see what waits for grading in a course: every assignment the user grades, with its grading method '
             . '(simple, rubric, ...), marking workflow and the submissions that need grading (userid, name, submission '
-            . 'time, workflow state), oldest first. Respects separate groups like the grading page. Pass '
+            . 'time, workflow state, visible groups), oldest first. Respects separate groups like the grading page. Pass '
             . 'submission_timemodified as expected_timemodified to mcp4ccs_rubric_grade. Paginated by assignments. '
             . course_ref::HINT;
     }
@@ -165,6 +165,7 @@ final class grading_queue extends base_tool {
         }
         $queue = assign_grading::need_grading($assign, assign_grading::allowed_groups($assign, $userid), self::MAX_SUBMISSIONS);
         $override = has_capability('moodle/site:viewfullnames', $assign->get_context(), $userid);
+        $groups = $this->groups(assign_grading::visible_groups($assign, $userid), array_column($queue['rows'], 'userid'));
         $submissions = [];
         foreach ($queue['rows'] as $row) {
             $submissions[] = [
@@ -173,6 +174,7 @@ final class grading_queue extends base_tool {
                 'submission_timemodified' => (int)$row->timemodified,
                 'submitted' => userdate($row->timemodified),
                 'workflowstate' => $instance->markingworkflow ? ($row->workflowstate ?: 'notmarked') : null,
+                'groups' => $groups[(int)$row->userid] ?? [],
             ];
         }
         return $item + [
@@ -183,4 +185,35 @@ final class grading_queue extends base_tool {
         ];
     }
 
+    /**
+     * Names of the visible groups of each participant.
+     *
+     * @param string[] $visible Visible group names by group id.
+     * @param int[] $userids Participants.
+     * @return array<int, string[]> Group names by user id.
+     */
+    private function groups(array $visible, array $userids): array {
+        global $DB;
+        if (!$visible || !$userids) {
+            return [];
+        }
+        [$gsql, $params] = $DB->get_in_or_equal(array_keys($visible), SQL_PARAMS_NAMED, 'g');
+        [$usql, $uparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'u');
+        $result = [];
+        $records = $DB->get_recordset_select(
+            'groups_members',
+            "groupid $gsql AND userid $usql",
+            $params + $uparams,
+            'groupid',
+            'id, groupid, userid'
+        );
+        foreach ($records as $record) {
+            $result[(int)$record->userid][] = $visible[(int)$record->groupid];
+        }
+        $records->close();
+        foreach ($result as &$names) {
+            sort($names);
+        }
+        return $result;
+    }
 }

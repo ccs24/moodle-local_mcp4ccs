@@ -499,6 +499,39 @@ final class rubric_grading_test extends mcp_testcase {
         $this->assert_call_fails('permission_denied', $student, 'mcp4ccs_grading_queue', ['courseid' => (int)$this->course->id]);
     }
 
+    public function test_grading_queue_groups(): void {
+        $gen = $this->getDataGenerator();
+        $student = (int)$this->student->id;
+        $other = (int)$gen->create_and_enrol($this->course, 'student', ['firstname' => 'Jan', 'lastname' => 'Bąk'])->id;
+        $teacher = (int)$gen->create_and_enrol($this->course, 'teacher')->id;
+        $alpha = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Alfa']);
+        $beta = $gen->create_group(['courseid' => $this->course->id, 'name' => 'Beta']);
+        foreach ([[$alpha, $teacher], [$alpha, $student], [$beta, $student], [$beta, $other]] as [$group, $userid]) {
+            $gen->create_group_member(['groupid' => $group->id, 'userid' => $userid]);
+        }
+        $separate = $this->assignment(['name' => 'Oddzielne', 'groupmode' => SEPARATEGROUPS]);
+        $open = $this->assignment(['name' => 'Bez grup']);
+        foreach ([$separate, $open] as $cmid) {
+            $this->submit($cmid, $student);
+            $this->submit($cmid, $other);
+        }
+        $groups = function (int $userid) {
+            $result = [];
+            foreach ($this->call($userid, 'mcp4ccs_grading_queue', ['courseid' => (int)$this->course->id])['assignments'] as $a) {
+                $result[$a['name']] = array_combine(
+                    array_column($a['submissions'], 'userid'),
+                    array_column($a['submissions'], 'groups')
+                );
+            }
+            ksort($result);
+            return $result;
+        };
+        $this->assertEquals(['Bez grup' => [$student => ['Alfa', 'Beta'], $other => ['Beta']],
+            'Oddzielne' => [$student => ['Alfa', 'Beta'], $other => ['Beta']]], $groups($this->teacher));
+        $this->assertEquals(['Bez grup' => [$student => ['Alfa', 'Beta'], $other => ['Beta']],
+            'Oddzielne' => [$student => ['Alfa']]], $groups($teacher));
+    }
+
     public function test_tools_need_trainer_status_in_the_course(): void {
         $cmid = $this->assignment();
         $this->create_rubric($cmid);
