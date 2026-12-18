@@ -54,11 +54,12 @@ final class course_outline extends base_tool {
         'glossary' => 'mcp4ccs_glossary_read',
         'wiki' => 'mcp4ccs_wiki_list',
         'quiz' => 'get_quiz',
-        'lesson' => 'lesson_get_navigation',
+        'lesson' => 'mcp4ccs_lesson_read',
+        'scorm' => 'mcp4ccs_scorm_read',
     ];
 
     /** @var array<string, string> Module name => capability its read tool needs beyond viewing the activity. */
-    private const READ_TOOL_CAPABILITIES = ['lesson' => 'mod/lesson:edit'];
+    private const READ_TOOL_CAPABILITIES = [];
 
     /** @var int Default number of top-level sections per response. */
     private const DEFAULT_LIMIT = 50;

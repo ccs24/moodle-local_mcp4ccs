@@ -38,9 +38,11 @@ use local_mcp4ccs\mcp\tool\folder_create;
 use local_mcp4ccs\mcp\tool\glossary_read;
 use local_mcp4ccs\mcp\tool\grading_queue;
 use local_mcp4ccs\mcp\tool\h5p_read;
+use local_mcp4ccs\mcp\tool\lesson_read;
 use local_mcp4ccs\mcp\tool\recording_read;
 use local_mcp4ccs\mcp\tool\rubric_create;
 use local_mcp4ccs\mcp\tool\rubric_grade;
+use local_mcp4ccs\mcp\tool\scorm_read;
 use local_mcp4ccs\mcp\tool\supervideo_create;
 use local_mcp4ccs\mcp\tool\user_find;
 use local_mcp4ccs\mcp\tool\whoami;
@@ -66,6 +68,8 @@ final class provider implements read_provider_interface, write_provider_interfac
         file_read::class,
         recording_read::class,
         h5p_read::class,
+        scorm_read::class,
+        lesson_read::class,
         data_list::class,
         data_read::class,
         glossary_read::class,

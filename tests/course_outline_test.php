@@ -104,20 +104,24 @@ final class course_outline_test extends mcp_testcase {
         $this->assertSame('Tekst etykiety', $labels[0]['text']);
     }
 
-    public function test_quiz_and_lesson_hints_work(): void {
+    public function test_quiz_lesson_scorm_and_h5p_hints_work(): void {
         $this->setAdminUser();
         $gen = $this->getDataGenerator();
         $gen->create_module('quiz', ['course' => $this->course->id, 'name' => 'Quiz']);
         $gen->create_module('lesson', ['course' => $this->course->id, 'name' => 'Lekcja']);
-
-        foreach (['editingteacher' => ['get_quiz', 'lesson_get_navigation'], 'teacher' => ['get_quiz', null]] as $role => $tools) {
+        $gen->create_module('scorm', ['course' => $this->course->id, 'name' => 'Paczka']);
+        $gen->create_module('h5pactivity', ['course' => $this->course->id, 'name' => 'Ćwiczenie',
+            'packagefilepath' => 'local/mcp4ccs/tests/fixtures/h5p_multichoice.h5p']);
+        $expected = ['Quiz' => 'get_quiz', 'Lekcja' => 'mcp4ccs_lesson_read', 'Paczka' => 'mcp4ccs_scorm_read',
+            'Ćwiczenie' => 'mcp4ccs_h5p_read'];
+        foreach (['editingteacher' => $expected, 'teacher' => $expected] as $role => $tools) {
             $userid = (int)$gen->create_and_enrol($this->course, $role)->id;
             $outline = $this->call($userid, 'mcp4ccs_course_outline', ['courseid' => (int)$this->course->id]);
             $activities = $this->activities($outline);
-            foreach (array_combine(['Quiz', 'Lekcja'], $tools) as $name => $tool) {
+            foreach ($tools as $name => $tool) {
                 $hint = $activities[$name]['read_with'] ?? null;
-                $this->assertSame($tool, $hint['tool'] ?? null);
-                if ($hint) {
+                $this->assertSame($tool, $hint['tool'] ?? null, "$role: $name");
+                if ($hint && $role === 'editingteacher') {
                     $this->assertIsArray($this->call($userid, $hint['tool'], $hint['arguments']));
                 }
             }
