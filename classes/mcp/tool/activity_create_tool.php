@@ -1,0 +1,248 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Base of the tools that add an activity to a course section.
+ *
+ * @package   local_mcp4ccs
+ * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
+ * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace local_mcp4ccs\mcp\tool;
+
+use context;
+use local_mcp4ccs\local\course_ref;
+use local_mcp4ccs\local\preview_labels;
+use local_mcp\exception\api_exception;
+use local_mcp\security\authenticated_identity;
+use moodle_url;
+use stdClass;
+
+/**
+ * Adds an activity through prepare_new_moduleinfo_data() and add_moduleinfo(), the path of the activity form, with the
+ * defaults of the form. The course is named by courseid or shortname; the section must exist.
+ */
+abstract class activity_create_tool extends write_tool {
+    /**
+     * Module name, e.g. folder.
+     *
+     * @return string
+     */
+    abstract protected function module(): string;
+
+    /**
+     * Schema properties of the module.
+     *
+     * @return array
+     */
+    abstract protected function module_properties(): array;
+
+    /**
+     * Required properties of the module.
+     *
+     * @return string[]
+     */
+    abstract protected function module_required(): array;
+
+    /**
+     * Validate the module arguments and return what the preview shows about them. Must not change data.
+     *
+     * @param array $arguments Arguments.
+     * @param stdClass $course Course.
+     * @param context $context Course context.
+     * @return array
+     */
+    abstract protected function check(array $arguments, stdClass $course, context $context): array;
+
+    /**
+     * Fill the module data as the activity form does.
+     *
+     * @param stdClass $info Module data.
+     * @param array $arguments Arguments.
+     * @param authenticated_identity $identity Caller.
+     * @return void
+     */
+    abstract protected function configure(stdClass $info, array $arguments, authenticated_identity $identity): void;
+
+    /**
+     * Input schema.
+     *
+     * @return array
+     */
+    public function get_input_schema(): array {
+        return $this->object_schema(course_ref::properties() + [
+            'section' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Section number, 0 is the top section.'],
+            'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
+            'intro' => ['type' => 'string', 'description' => 'Description, HTML or plain text.'],
+            'visible' => ['type' => 'boolean', 'description' => 'Default: visible when the section is visible.'],
+        ] + $this->module_properties(), array_merge(['section', 'name'], $this->module_required()));
+    }
+
+    /**
+     * Capability checked by local_mcp in the course context; the module capability is checked by the tool.
+     *
+     * @return string
+     */
+    public function get_required_capability(): string {
+        return 'moodle/course:manageactivities';
+    }
+
+    /**
+     * A new activity replaces nothing.
+     *
+     * @return bool
+     */
+    public function is_destructive(): bool {
+        return false;
+    }
+
+    /**
+     * Course context.
+     *
+     * @param array $arguments Arguments.
+     * @return context
+     */
+    public function resolve_context(array $arguments): context {
+        return course_ref::context($arguments);
+    }
+
+    /**
+     * Preview.
+     *
+     * @param array $arguments Arguments.
+     * @param authenticated_identity $identity Caller.
+     * @return array
+     */
+    protected function describe(array $arguments, authenticated_identity $identity): array {
+        [$course, $context, $section] = $this->target($arguments, (int)$identity->userid);
+        return [
+            'action' => 'create_' . $this->module(),
+            'course' => preview_labels::course($course),
+            'section' => $section,
+            'name' => self::name($arguments),
+            'module' => get_string('modulename', 'mod_' . $this->module()),
+            'visible' => $this->visible($arguments, $course),
+        ] + $this->check($arguments, $course, $context);
+    }
+
+    /**
+     * Create the activity.
+     *
+     * @param array $arguments Arguments.
+     * @param authenticated_identity $identity Caller.
+     * @return array
+     */
+    public function execute(array $arguments, authenticated_identity $identity): array {
+        global $CFG;
+        require_once($CFG->dirroot . '/course/modlib.php');
+        [$course, $context] = $this->target($arguments, (int)$identity->userid);
+        $this->check($arguments, $course, $context);
+        [, , , , $info] = prepare_new_moduleinfo_data($course, $this->module(), (int)$arguments['section']);
+        $info->name = self::name($arguments);
+        $intro = self::html($arguments['intro'] ?? '');
+        $info->intro = $intro;
+        $info->introformat = FORMAT_HTML;
+        $info->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => $info->introeditor['itemid'] ?? 0];
+        $info->showdescription = 0;
+        $info->cmidnumber = '';
+        $info->visible = (int)$this->visible($arguments, $course);
+        $info->visibleoncoursepage = 1;
+        $this->configure($info, $arguments, $identity);
+        $result = add_moduleinfo($info, $course);
+        $cmid = (int)$result->coursemodule;
+        return [
+            'course' => preview_labels::course($course),
+            'cmid' => $cmid,
+            'url' => (new moodle_url('/mod/' . $this->module() . '/view.php', ['id' => $cmid]))->out(false),
+        ];
+    }
+
+    /**
+     * Course, context and existing section; checks the module capability.
+     *
+     * @param array $arguments Arguments.
+     * @param int $userid Caller.
+     * @return array{0: stdClass, 1: context, 2: array}
+     * @throws api_exception
+     */
+    private function target(array $arguments, int $userid): array {
+        $course = course_ref::course($arguments);
+        $context = \context_course::instance($course->id);
+        if (!has_capability('mod/' . $this->module() . ':addinstance', $context, $userid)) {
+            throw new api_exception('permission_denied', 403);
+        }
+        $number = (int)$arguments['section'];
+        $section = get_fast_modinfo($course)->get_section_info($number);
+        if (!$section || $section->is_delegated()) {
+            $last = count(get_fast_modinfo($course)->get_section_info_all()) - 1;
+            throw self::invalid('section', "The course has no section $number. Sections are numbered 0 to $last.");
+        }
+        $label = ['number' => $number, 'name' => get_section_name($course, $section)];
+        return [$course, $context, $label];
+    }
+
+    /**
+     * Visibility: the argument, else the visibility of the section, as in the activity form.
+     *
+     * @param array $arguments Arguments.
+     * @param stdClass $course Course.
+     * @return bool
+     */
+    private function visible(array $arguments, stdClass $course): bool {
+        if (isset($arguments['visible'])) {
+            return (bool)$arguments['visible'];
+        }
+        return (bool)get_fast_modinfo($course)->get_section_info((int)$arguments['section'])->visible;
+    }
+
+    /**
+     * Activity name.
+     *
+     * @param array $arguments Arguments.
+     * @return string
+     * @throws api_exception
+     */
+    private static function name(array $arguments): string {
+        $name = trim(clean_param($arguments['name'], PARAM_TEXT));
+        if ($name === '') {
+            throw self::invalid('name', 'The activity has no name.');
+        }
+        return $name;
+    }
+
+    /**
+     * HTML of a description. Text without tags keeps its line breaks.
+     *
+     * @param string $text Text.
+     * @return string
+     */
+    protected static function html(string $text): string {
+        $text = trim($text);
+        return preg_match('~</?[a-z][^>]*>~i', $text) ? clean_text($text, FORMAT_HTML) : nl2br(s($text));
+    }
+
+    /**
+     * Error for an invalid argument.
+     *
+     * @param string $path Argument.
+     * @param string $message Message for the user.
+     * @return api_exception
+     */
+    protected static function invalid(string $path, string $message): api_exception {
+        return new api_exception('invalid_params', 400, $message, ['path' => $path, 'reason' => $message], $message);
+    }
+}

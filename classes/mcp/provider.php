@@ -24,16 +24,15 @@
 
 namespace local_mcp4ccs\mcp;
 
-use local_mcp\extension\read_provider_interface;
-use local_mcp\extension\write_provider_interface;
 use local_mcp4ccs\mcp\tool\course_create;
 use local_mcp4ccs\mcp\tool\course_outline;
-use local_mcp4ccs\mcp\tool\file_list;
-use local_mcp4ccs\mcp\tool\grading_queue;
 use local_mcp4ccs\mcp\tool\data_list;
 use local_mcp4ccs\mcp\tool\data_read;
+use local_mcp4ccs\mcp\tool\file_list;
 use local_mcp4ccs\mcp\tool\file_read;
+use local_mcp4ccs\mcp\tool\folder_create;
 use local_mcp4ccs\mcp\tool\glossary_read;
+use local_mcp4ccs\mcp\tool\grading_queue;
 use local_mcp4ccs\mcp\tool\h5p_read;
 use local_mcp4ccs\mcp\tool\recording_read;
 use local_mcp4ccs\mcp\tool\rubric_create;
@@ -42,6 +41,8 @@ use local_mcp4ccs\mcp\tool\user_find;
 use local_mcp4ccs\mcp\tool\whoami;
 use local_mcp4ccs\mcp\tool\wiki_list;
 use local_mcp4ccs\mcp\tool\wiki_read;
+use local_mcp\extension\read_provider_interface;
+use local_mcp\extension\write_provider_interface;
 
 /**
  * Registers the MCP tools of this plugin. WRITE tools extend write_tool.
@@ -76,10 +77,12 @@ final class provider implements read_provider_interface, write_provider_interfac
      * @return \local_mcp\write\tool_interface[]
      */
     public function get_write_tools(): array {
-        return [
+        $tools = [
             new course_create(),
             new rubric_create(),
             new rubric_grade(),
+            new folder_create(),
         ];
+        return $tools;
     }
 }
