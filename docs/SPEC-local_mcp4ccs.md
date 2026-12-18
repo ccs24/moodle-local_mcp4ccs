@@ -53,7 +53,7 @@ Wspólne zasady:
 | `mcp4ccs_h5p_read` | `cmid` lub (`cmid` Page/Book + indeks osadzenia) | Typ biblioteki (np. `H5P.CoursePresentation`) i teksty z `content.json` |
 | `mcp4ccs_data_list` / `mcp4ccs_data_read` | `cmid`, `search`, `offset`, `limit` / `cmid`, `recordid` | Wpisy Database jako pary pole → wartość |
 | `mcp4ccs_glossary_read` | `cmid`, `search`, `offset`, `limit` | Zatwierdzone wpisy słownika: pojęcie, aliasy, definicja |
-| `mcp4ccs_wiki_list` / `mcp4ccs_wiki_read` | `cmid` / `cmid`, `pageid` | Strony wiki z respektowaniem trybu grupowego i indywidualnego |
+| `mcp4ccs_wiki_list` / `mcp4ccs_wiki_read` | `cmid` / `cmid`, `pageid`, `include_html` | Strony wiki z respektowaniem trybu grupowego i indywidualnego; `wiki_read` zwraca też wersję strony, z `include_html` źródło HTML |
 | `mcp4ccs_recording_read` | `cmid`, `track` (opcjonalnie), `offset`, `limit` | Tytuł, intro, znaczniki (jeśli są) i transkrypcja nagrania jako `[mm:ss] tekst` |
  
 | `mcp4ccs_user_find` | `courseid`, `query` | Osoba do zapisu na kurs: tylko dokładny e-mail lub nazwa użytkownika, do 5 wyników. Pola tożsamości według ustawień serwisu, stan zapisu, role w kursie oraz role, które wywołujący może nadać. Uprawnienie `enrol/manual:enrol` |
@@ -64,6 +64,10 @@ Wspólne zasady:
 | `mcp4ccs_folder_create` (zapis) | kurs, `section`, `name`, `intro`, `files` (`filename`, `file_base64`), `display` (`page`/`inline`), `visible` | Folder z plikami przez `add_moduleinfo()`. Uprawnienia `moodle/course:manageactivities` i `mod/folder:addinstance` |
 | `mcp4ccs_supervideo_create` (zapis) | kurs, `section`, `name`, `videourl` (Vimeo, YouTube), `intro`, `completion_percent`, `visible` | Aktywność Super Video; źródło rozpoznane z tekstu adresu. Rejestrowane tylko, gdy `mod_supervideo` jest zainstalowany |
 | `mcp4ccs_course_completion_set` (zapis) | kurs, `activities` (cmid), `aggregation` (`all`/`any`) | Aktywności wymagane do ukończenia kursu; zastępuje kryteria aktywności, inne typy kryteriów zostają. Uprawnienie `moodle/course:update` |
+| `mcp4ccs_data_create` (zapis) | kurs, `section`, `name`, `intro`, `fields` (`name`, `type`, `description`, `required`, `options`), `approval`, `visible` | Baza danych z polami. Uprawnienia `moodle/course:manageactivities`, `mod/data:addinstance`, `mod/data:managetemplates` |
+| `mcp4ccs_data_add_entry` (zapis) | `cmid`, `values` (nazwa pola → wartość, lista dla pól wielokrotnego wyboru), `groupid` | Wpis jak formularz `mod/data/edit.php`. Uprawnienie `mod/data:writeentry` |
+| `mcp4ccs_wiki_create` (zapis) | kurs, `section`, `name`, `intro`, `mode` (`collaborative`/`individual`), `firstpagetitle`, `firstpagecontent` (HTML), `visible` | Wiki ze stronami HTML, opcjonalnie z treścią strony startowej. Uprawnienia `moodle/course:manageactivities`, `mod/wiki:addinstance`; z treścią także `mod/wiki:createpage`, `mod/wiki:editpage` |
+| `mcp4ccs_wiki_save_page` (zapis) | `cmid`, `title`, `content` (HTML), `groupid`, `userid` (tylko własny), `expected_version` | Nowa strona albo nowa wersja istniejącej. Uprawnienie `mod/wiki:editpage`, nowa strona także `mod/wiki:createpage` |
  
 ### 4.0 Narzędzia zapisu
  
@@ -89,6 +93,18 @@ Wspólne zasady:
 - **Super Video 3.4.3**: `origem` = `vimeo`/`youtube`, `videourl` = adres, rozpoznanie przez `mod_supervideo\util\source_url_parser` (Vimeo z hashem w ścieżce lub `?h=`). Pozostałe pola jak domyślne w formularzu: `showcontrols`, `autoplay` z ustawień wtyczki, `grade_approval` 0, `completionpercent` 0, bez znaczników i napisów. `completion_percent` ustawia ukończenie automatyczne. Uwaga: dla YouTube sam `supervideo_add_instance()` pobiera rozmiar odtwarzacza z `youtube.com/oembed` (tak samo przy formularzu); narzędzie niczego nie pobiera.
 - **Ukończenie kursu**: jak `course/completion.php` (`completion_criteria_activity::update_config()`, `completion_aggregation` dla typu aktywności, zdarzenie `course_completion_updated`), z tą różnicą, że usuwane są tylko kryteria aktywności, a nie wszystkie. Odmowa, gdy `completion_info::is_course_locked()` (są wiersze `course_completion_crit_compl`).
 - **Odblokowanie oceny (sprawdzone w M12)**: ocena w stanie `readyforrelease` → `assign_set_marking_workflow` (`state` = `inmarking`, `expected_state` = `readyforrelease`) → ponowne `mcp4ccs_rubric_grade`. To zalecana kolejność. Działa dla roli z `mod/assign:reviewgrades` lub `managegrades` (domyślnie `editingteacher`).
+
+### 4.0.3 Baza danych i Wiki (M13)
+
+- **Pliki w narzędziach mcp4ccs** (decyzja właściciela, 2026-12-18): Base64 w treści wywołania, bez uploadu segmentowanego. Opisy narzędzi z plikami mówią: do kilku MB, większe pliki trener wgrywa w przeglądarce.
+- **Baza, pola**: jak `mod/data/field.php` (dodanie pola): `data_get_field_new()`, `validate()`, `define_field()`, `insert_field()`, `data_append_new_field_to_templates()`. Obsługiwane typy: `text`, `textarea`, `number`, `url`, `date`, `menu`, `radiobutton`, `checkbox`, `multimenu`; `file`, `picture`, `latlong` → `invalid_params` z listą obsługiwanych. Wartości domyślne formularza pola: bez autolinku (text, url), textarea 60 × 35, bez plików. Nazwy pól unikalne bez rozróżniania wielkości liter, opcje niepuste i unikalne.
+- **Baza, szablony**: nowa Baza ma puste szablony, a `manager::get_template()` generuje domyślne w locie (`data_generate_default_template()`), tak jak po utworzeniu Bazy w przeglądarce. Dlatego `data_append_new_field_to_templates()` przy nowej Bazie nic nie zmienia.
+- **Baza, wpis**: jak `mod/data/edit.php`: dane formularza (`field_<id>`, podpola `_0` adresu, `_day`/`_month`/`_year` daty, `_content1` formatu textarea), `data_process_submission()`, `data_add_record()`, `data_add_fields_contents_to_new_record()`. Przed tym narzędzie samo sprawdza wymagane pola, liczbę (`is_numeric`), adres (`http(s)://`, `PARAM_URL`), datę (RRRR-MM-DD) i opcje, bo Moodle tych formatów nie sprawdza. Daty zapisywane o północy strefy użytkownika, jak w formularzu.
+- **Baza, zatwierdzanie**: `data_add_record()` zatwierdza wpis od razu, gdy autor ma `mod/data:approve` (domyślnie `teacher` i `editingteacher`); przy Bazie z zatwierdzaniem wpis trenera bez tego prawa czeka. Podgląd pokazuje `needs_approval`, wynik `approved`.
+- **Grupy** (Baza i Wiki, `classes/local/activity_groups.php`): bez `groupid` narzędzie bierze jedyną grupę, w której wywołujący może pisać; przy kilku prosi o `groupid` i podaje listę. Kto może pisać w grupie, rozstrzyga moduł: `data_user_can_add_entry()` i `wiki_user_can_edit()`.
+- **Wiki, strony**: jak edytor wiki i `mod_wiki_external::new_page()`/`edit_page()`: `wiki_create_page()` (pusta wersja 0), `wiki_save_page()` (wersje 1, 2, …), `wiki_delete_locks()` tylko dla własnych blokad. Format stron `html`; strony w innym formacie nie są edytowane. Podwiki: współpraca bez grup → wspólne; grupy → podwiki grupy; tryb indywidualny → tylko własne (`userid` innej osoby → odmowa, także dla roli z `mod/wiki:managewiki`). Brakujące podwiki powstaje przy zapisie (`wiki_add_subwiki()`), jak w Moodle.
+- **Wiki, wersje i blokady**: edycja wymaga `expected_version` równej bieżącej wersji, inaczej `page_changed` (409). Aktywna blokada innej osoby (`wiki_locks.lockedat` w przyszłości) → `page_locked` (409) z imieniem i nazwiskiem oraz czasem; cudzych blokad narzędzie nie usuwa.
+- **Wiki bez treści strony startowej**: brak stron i podwiki; Moodle tworzy stronę startową (`firstpagetitle`), gdy ktoś z prawem `mod/wiki:createpage` pierwszy otworzy wiki.
 
 ### 4.1 Pliki — wyciąganie tekstu
  
@@ -244,3 +260,9 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **Kurs po nazwie skróconej (decyzja właściciela, 2026-12-18, M12)** — zob. 4.0.2. Gdy kilka kursów pasuje bez względu na wielkość liter, wygrywa dokładna pisownia; inaczej `permission_denied`.
 - **Super Video, rozmiar odtwarzacza (M12)** — formularz ma domyślnie `playersize` = 1, czyli wartość spoza listy (przeglądarka wysłałaby pierwszą opcję, „PDF”). Narzędzie zapisuje `16x9`; dla Vimeo pole jest ukryte, dla YouTube Super Video i tak je nadpisuje.
 - **Ukończenie kursu: sposób łączenia (M12)** — `aggregation` dotyczy kryteriów aktywności (`activity_aggregation` w formularzu). Ogólny sposób łączenia kryteriów kursu zostaje bez zmian.
+- **Pliki jako Base64 (decyzja właściciela, 2026-12-18, M13)** — bez uploadu segmentowanego; opisy narzędzi z plikami podają limit „do kilku MB”.
+- **Typy pól Bazy (decyzja właściciela, 2026-12-18, M13)** — zob. 4.0.3. Wpis z polem `file`, `picture` lub `latlong`: pole pomijane; gdy jest wymagane albo podano jego wartość → `invalid_params` z prośbą o wpis w przeglądarce.
+- **Wiki: tryby i podwiki (decyzja właściciela, 2026-12-18, M13)** — zob. 4.0.3. `wiki_save_page` ma parametr `userid` tylko po to, by prośba o cudze podwiki indywidualne dostała jasną odmowę zamiast zapisu we własnym.
+- **`wiki_create` w kursie z grupami (M13)** — gdy nowe aktywności kursu dostają tryb grup, każda grupa ma własną stronę startową, więc `firstpagecontent` → `invalid_params` z prośbą o `wiki_save_page` z `groupid`.
+- **`wiki_read`: wersja i źródło HTML (M13)** — `version` jest potrzebna do `expected_version`; `include_html` zwraca źródło strony, żeby edycja nie gubiła formatowania (zwykły odczyt daje sam tekst).
+- **Grupa bez `groupid` (M13)** — formularz używa grupy wybranej w sesji przeglądarki; przez MCP sesji nie ma, więc narzędzie bierze jedyną dostępną grupę albo prosi o wybór.

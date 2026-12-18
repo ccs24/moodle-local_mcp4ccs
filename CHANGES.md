@@ -1,5 +1,20 @@
 # Changes
 
+## 0.7.0 (2026121801)
+
+- New WRITE tool `mcp4ccs_data_create`: a Database activity with fields of the types text, textarea,
+  number, url, date, menu, radiobutton, checkbox and multimenu, added as on the fields page. Default
+  templates, optional approval of entries.
+- New WRITE tool `mcp4ccs_data_add_entry`: one entry by the path of the entry form, with checks of required
+  fields, numbers, addresses, dates and options, and the group rules of the form.
+- New WRITE tool `mcp4ccs_wiki_create`: a collaborative or individual Wiki with HTML pages, optionally with
+  the content of the start page.
+- New WRITE tool `mcp4ccs_wiki_save_page`: creates a page or saves a new version of it. Edits need the
+  version that was read (`page_changed` otherwise) and are refused while another person edits the page
+  (`page_locked`). In individual wikis only the caller's own wiki is written.
+- `mcp4ccs_wiki_read` returns the page version and, with `include_html`, the HTML source.
+- `mcp4ccs_folder_create` tells the model that files go as Base64 and should stay within a few MB.
+
 ## 0.6.0 (2026121800)
 
 - New WRITE tool `mcp4ccs_folder_create`: a Folder with files, in the file format of `resource_create_activity`.
