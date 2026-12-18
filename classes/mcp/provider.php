@@ -43,6 +43,7 @@ use local_mcp4ccs\mcp\tool\rubric_grade;
 use local_mcp4ccs\mcp\tool\supervideo_create;
 use local_mcp4ccs\mcp\tool\user_find;
 use local_mcp4ccs\mcp\tool\whoami;
+use local_mcp4ccs\mcp\tool\wiki_create;
 use local_mcp4ccs\mcp\tool\wiki_list;
 use local_mcp4ccs\mcp\tool\wiki_read;
 use local_mcp\extension\read_provider_interface;
@@ -89,6 +90,7 @@ final class provider implements read_provider_interface, write_provider_interfac
             new course_completion_set(),
             new data_create(),
             new data_add_entry(),
+            new wiki_create(),
         ];
         if (supervideo_create::available()) {
             $tools[] = new supervideo_create();
