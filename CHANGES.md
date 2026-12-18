@@ -1,5 +1,18 @@
 # Changes
 
+## 0.11.0 (2026121805)
+
+- New `mcp4ccs_deepengage_create`: adds DeepEngage (e-mail reminders) to a course section, always hidden,
+  with the trigger `section_available`. Section by number or name; timers as `{value, unit}` in hours or
+  days; templates by id or exact subject, in order. The preview shows the course, section, timers, template
+  subjects, statistics mode, the number of learners to remind and that reminders start only after unhiding.
+- The DeepEngage tools need mod_deepengage 0.1.2 (2026121800) or later, which holds reminders back while the
+  activity or its section is hidden. With an older module both tools are left out and `tools_health` stays ok.
+- `mcp4ccs_deepengage_templates` lists every template with `language_fallback: true` when none fits the
+  course language.
+- `mcp4ccs_course_outline` marks DeepEngage with `content_note` instead of `read_with`.
+- Activity creation tools can take the section by name and fix the visibility (used by DeepEngage only).
+
 ## 0.10.0 (2026121804)
 
 - New `mcp4ccs_deepengage_templates`: the DeepEngage e-mail templates that fit the course language (or all
