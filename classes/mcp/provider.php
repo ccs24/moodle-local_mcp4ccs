@@ -32,6 +32,7 @@ use local_mcp4ccs\mcp\tool\data_add_entry;
 use local_mcp4ccs\mcp\tool\data_create;
 use local_mcp4ccs\mcp\tool\data_list;
 use local_mcp4ccs\mcp\tool\data_read;
+use local_mcp4ccs\mcp\tool\deepengage_create;
 use local_mcp4ccs\mcp\tool\deepengage_templates;
 use local_mcp4ccs\mcp\tool\file_list;
 use local_mcp4ccs\mcp\tool\file_read;
@@ -81,7 +82,7 @@ final class provider implements read_provider_interface, write_provider_interfac
         deepengage_templates::class,
     ];
 
-    /** @var string[] WRITE tool classes, filtered like READ_TOOLS: supervideo_create only with mod_supervideo. */
+    /** @var string[] WRITE tool classes, filtered like READ_TOOLS (supervideo_create, deepengage_create). */
     public const WRITE_TOOLS = [
         course_create::class,
         rubric_create::class,
@@ -93,6 +94,7 @@ final class provider implements read_provider_interface, write_provider_interfac
         wiki_create::class,
         wiki_save_page::class,
         supervideo_create::class,
+        deepengage_create::class,
     ];
 
     /** @var array|null Tool classes replaced by a test: ['read' => [...], 'write' => [...]]. */

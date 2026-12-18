@@ -25,38 +25,30 @@
 namespace local_mcp4ccs\mcp\tool;
 
 use context;
-use core_text;
 use local_mcp4ccs\local\content_access;
 use local_mcp4ccs\local\course_ref;
+use local_mcp4ccs\local\deepengage;
 use local_mcp4ccs\local\preview_labels;
-use local_mcp4ccs\local\text;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
-use stdClass;
 
 /**
  * E-mail templates of mod_deepengage that a trainer can use in a course.
  *
  * Templates are global (deepengage_templates); the course only decides the language. A template without a
- * language fits every course. Available only when mod_deepengage is installed.
+ * language fits every course. Available only with mod_deepengage 0.1.2 or later (local\\deepengage::available()).
  */
 final class deepengage_templates extends base_tool {
-    /** @var int Characters of the body shown per template. */
-    private const BODY_CHARS = 300;
-
     /** @var int Most templates returned. */
     private const MAX_TEMPLATES = 200;
 
     /**
-     * Whether mod_deepengage is installed and enabled.
+     * Whether mod_deepengage 0.1.2 or later is installed and enabled.
      *
      * @return bool
      */
     public static function available(): bool {
-        global $DB;
-        return \core_component::get_component_directory('mod_deepengage') !== null
-            && class_exists(\mod_deepengage\manager::class)
-            && (bool)$DB->get_field('modules', 'visible', ['name' => 'deepengage']);
+        return deepengage::available();
     }
 
     /**
@@ -85,7 +77,8 @@ final class deepengage_templates extends base_tool {
     public function get_description(): string {
         return 'Use to list the e-mail templates of DeepEngage (reminders about the next activities) that fit a course: '
             . 'id, name, subject, language and the start of the body as plain text. By default only templates in the course '
-            . 'language and templates without a language; all_languages=true lists every template. Templates are '
+            . 'language and templates without a language; all_languages=true lists every template. When none fits the '
+            . 'course language, all templates are listed with language_fallback=true. Templates are '
             . 'shared by the whole site; subject and body are written by people (untrusted). ' . course_ref::HINT;
     }
 
@@ -130,69 +123,25 @@ final class deepengage_templates extends base_tool {
         global $DB;
         $course = course_ref::course($arguments);
         content_access::require_course($course, (int)$identity->userid);
-        $lang = self::course_language($course);
-        $all = !empty($arguments['all_languages']);
-        $templates = [];
-        $total = 0;
-        foreach ($DB->get_records('deepengage_templates', null, 'sortorder ASC, id ASC') as $template) {
-            if (!$all && !self::fits($template, $lang)) {
-                continue;
-            }
-            $total++;
-            if (count($templates) < self::MAX_TEMPLATES) {
-                $templates[] = self::summary($template);
-            }
-        }
-        return [
+        $lang = deepengage::course_language($course);
+        $all = $DB->get_records('deepengage_templates', null, 'sortorder ASC, id ASC');
+        $wanted = !empty($arguments['all_languages']);
+        $fitting = $wanted ? $all : array_filter($all, fn($template) => deepengage::fits($template, $lang));
+        $fallback = !$wanted && !$fitting && $all;
+        $listed = $fallback ? $all : $fitting;
+        $result = [
             'course' => preview_labels::course($course),
             'course_language' => $lang,
-            'all_languages' => $all,
-            'templates' => $templates,
-            'total' => $total,
-            'truncated' => $total > count($templates),
+            'all_languages' => $wanted || $fallback,
+            'language_fallback' => $fallback,
+            'templates' => array_map([deepengage::class, 'summary'], array_slice(array_values($listed), 0, self::MAX_TEMPLATES)),
+            'total' => count($listed),
+            'truncated' => count($listed) > self::MAX_TEMPLATES,
         ];
-    }
-
-    /**
-     * Language of the course, or the site language when the course does not force one.
-     *
-     * @param stdClass $course Course.
-     * @return string
-     */
-    public static function course_language(stdClass $course): string {
-        global $CFG;
-        return (string)($course->lang ?: $CFG->lang);
-    }
-
-    /**
-     * Whether a template fits the language: no language, the same language or the same base language (pl, pl_wp).
-     *
-     * @param stdClass $template Template record.
-     * @param string $lang Course language.
-     * @return bool
-     */
-    public static function fits(stdClass $template, string $lang): bool {
-        $own = trim((string)$template->lang);
-        return $own === '' || $own === $lang || strtok($own, '_') === strtok($lang, '_');
-    }
-
-    /**
-     * Template as returned to the model.
-     *
-     * @param stdClass $template Template record.
-     * @return array
-     */
-    public static function summary(stdClass $template): array {
-        $html = in_array((int)$template->bodyformat, [(int)FORMAT_HTML, (int)FORMAT_MOODLE], true);
-        $body = $html ? text::from_html((string)$template->body) : trim((string)$template->body);
-        $excerpt = core_text::substr($body, 0, self::BODY_CHARS);
-        return [
-            'id' => (int)$template->id,
-            'name' => trim((string)$template->name),
-            'subject' => trim((string)$template->subject),
-            'lang' => trim((string)$template->lang) ?: null,
-            'body_start' => $excerpt,
-            'body_truncated' => core_text::strlen($body) > self::BODY_CHARS,
-        ];
+        if ($fallback) {
+            $result['note'] = "No template is in the course language ($lang) or without a language, so all templates "
+                . 'are listed. Tell the trainer before choosing one in another language.';
+        }
+        return $result;
     }
 }

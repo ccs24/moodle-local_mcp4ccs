@@ -58,6 +58,11 @@ final class course_outline extends base_tool {
         'scorm' => 'mcp4ccs_scorm_read',
     ];
 
+    /** @var array<string, string> Module name => note shown instead of read_with: the module has nothing to read. */
+    public const NO_CONTENT = [
+        'deepengage' => 'E-mail reminders, no content to read.',
+    ];
+
     /** @var array<string, string> Module name => capability its read tool needs beyond viewing the activity. */
     private const READ_TOOL_CAPABILITIES = [];
 
@@ -91,7 +96,8 @@ final class course_outline extends base_tool {
         return 'Use first to understand a course: returns its sections with summaries and the activities the user '
             . 'can access (name, type, cmid, description as text, label text). Activities that are still locked '
             . 'appear with available=false and the unlock condition. Where an activity has readable content, '
-            . 'read_with names the tool to call with its cmid. Paginated by sections (offset, limit). '
+            . 'read_with names the tool to call with its cmid; content_note marks activities with nothing to read. '
+            . 'Paginated by sections (offset, limit). '
             . course_ref::HINT;
     }
 
@@ -253,6 +259,8 @@ final class course_outline extends base_tool {
                 && ($capability === null || has_capability($capability, $cm->context, $userid))
         ) {
             $item['read_with'] = ['tool' => $tool, 'arguments' => ['cmid' => (int)$cm->id]];
+        } else if (isset(self::NO_CONTENT[$cm->modname])) {
+            $item['content_note'] = self::NO_CONTENT[$cm->modname];
         }
         return $item;
     }

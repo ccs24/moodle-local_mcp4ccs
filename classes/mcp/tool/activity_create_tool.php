@@ -102,17 +102,50 @@ abstract class activity_create_tool extends write_tool {
     }
 
     /**
+     * Whether the section may also be named by section_name instead of its number.
+     *
+     * @return bool
+     */
+    protected function section_by_name(): bool {
+        return false;
+    }
+
+    /**
+     * Visibility the tool always uses, or null to take the visible argument.
+     *
+     * @return bool|null
+     */
+    protected function fixed_visibility(): ?bool {
+        return null;
+    }
+
+    /**
      * Input schema.
      *
      * @return array
      */
     public function get_input_schema(): array {
-        return $this->object_schema(course_ref::properties() + [
+        $properties = course_ref::properties() + [
             'section' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Section number, 0 is the top section.'],
+        ];
+        $required = ['section', 'name'];
+        if ($this->section_by_name()) {
+            $properties['section']['description'] .= ' Give section or section_name (exactly one).';
+            $properties['section_name'] = ['type' => 'string', 'minLength' => 1, 'maxLength' => 255,
+                'description' => 'Section name exactly as shown in the course (letter case ignored).'];
+            $required = ['name'];
+        }
+        $properties += [
             'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
             'intro' => ['type' => 'string', 'description' => 'Description, HTML or plain text.'],
-            'visible' => ['type' => 'boolean', 'description' => 'Default: visible when the section is visible.'],
-        ] + $this->module_properties(), array_merge(['section', 'name'], $this->module_required()));
+        ];
+        if ($this->fixed_visibility() === null) {
+            $properties['visible'] = ['type' => 'boolean', 'description' => 'Default: visible when the section is visible.'];
+        }
+        return $this->object_schema(
+            $properties + $this->module_properties(),
+            array_merge($required, $this->module_required())
+        );
     }
 
     /**
@@ -158,7 +191,7 @@ abstract class activity_create_tool extends write_tool {
             'section' => $section,
             'name' => self::name($arguments),
             'module' => get_string('modulename', 'mod_' . $this->module()),
-            'visible' => $this->visible($arguments, $course),
+            'visible' => $this->visible($arguments, $course, $section['number']),
         ] + $this->check($arguments, $course, $context);
     }
 
@@ -172,10 +205,10 @@ abstract class activity_create_tool extends write_tool {
     public function execute(array $arguments, authenticated_identity $identity): array {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/course/modlib.php');
-        [$course, $context] = $this->target($arguments, (int)$identity->userid);
+        [$course, $context, $section] = $this->target($arguments, (int)$identity->userid);
         $this->check($arguments, $course, $context);
         $transaction = $DB->start_delegated_transaction();
-        [, , , , $info] = prepare_new_moduleinfo_data($course, $this->module(), (int)$arguments['section']);
+        [, , , , $info] = prepare_new_moduleinfo_data($course, $this->module(), $section['number']);
         $info->name = self::name($arguments);
         $intro = self::html($arguments['intro'] ?? '');
         $info->intro = $intro;
@@ -183,7 +216,7 @@ abstract class activity_create_tool extends write_tool {
         $info->introeditor = ['text' => $intro, 'format' => FORMAT_HTML, 'itemid' => $info->introeditor['itemid'] ?? 0];
         $info->showdescription = 0;
         $info->cmidnumber = '';
-        $info->visible = (int)$this->visible($arguments, $course);
+        $info->visible = (int)$this->visible($arguments, $course, $section['number']);
         $info->visibleoncoursepage = 1;
         $this->configure($info, $arguments, $identity);
         $result = add_moduleinfo($info, $course);
@@ -212,7 +245,7 @@ abstract class activity_create_tool extends write_tool {
         if (!has_all_capabilities($capabilities, $context, $userid)) {
             throw new api_exception('permission_denied', 403);
         }
-        $number = (int)$arguments['section'];
+        $number = $this->section_number($arguments, $course);
         $section = get_fast_modinfo($course)->get_section_info($number);
         if (!$section || $section->is_delegated()) {
             $last = count(get_fast_modinfo($course)->get_section_info_all()) - 1;
@@ -223,17 +256,59 @@ abstract class activity_create_tool extends write_tool {
     }
 
     /**
-     * Visibility: the argument, else the visibility of the section, as in the activity form.
+     * Section number from section, or from section_name when the tool allows it.
      *
      * @param array $arguments Arguments.
      * @param stdClass $course Course.
+     * @return int
+     * @throws api_exception
+     */
+    private function section_number(array $arguments, stdClass $course): int {
+        $byname = $this->section_by_name() && isset($arguments['section_name']);
+        if ($byname === isset($arguments['section'])) {
+            throw self::invalid('section', $this->section_by_name() ? 'Give section or section_name (exactly one).'
+                : 'Give the section number.');
+        }
+        if (!$byname) {
+            return (int)$arguments['section'];
+        }
+        $wanted = \core_text::strtolower(trim($arguments['section_name']));
+        $found = [];
+        $names = [];
+        foreach (get_fast_modinfo($course)->get_section_info_all() as $info) {
+            if ($info->is_delegated()) {
+                continue;
+            }
+            $name = get_section_name($course, $info);
+            $names[] = $info->section . ': ' . $name;
+            if (\core_text::strtolower(trim($name)) === $wanted) {
+                $found[] = (int)$info->section;
+            }
+        }
+        if (count($found) === 1) {
+            return $found[0];
+        }
+        $message = $found ? 'Several sections have this name (numbers ' . implode(', ', $found) . '). Give the number.'
+            : 'The course has no section with this name. Sections: ' . implode('; ', $names) . '.';
+        throw self::invalid('section_name', $message);
+    }
+
+    /**
+     * Visibility: fixed by the tool, else the argument, else the visibility of the section, as in the activity form.
+     *
+     * @param array $arguments Arguments.
+     * @param stdClass $course Course.
+     * @param int $number Section number.
      * @return bool
      */
-    private function visible(array $arguments, stdClass $course): bool {
+    private function visible(array $arguments, stdClass $course, int $number): bool {
+        if ($this->fixed_visibility() !== null) {
+            return $this->fixed_visibility();
+        }
         if (isset($arguments['visible'])) {
             return (bool)$arguments['visible'];
         }
-        return (bool)get_fast_modinfo($course)->get_section_info((int)$arguments['section'])->visible;
+        return (bool)get_fast_modinfo($course)->get_section_info($number)->visible;
     }
 
     /**

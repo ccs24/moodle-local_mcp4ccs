@@ -80,6 +80,7 @@ final class deepengage_templates_test extends mcp_testcase {
         $this->assertSame('pl', $result['course_language']);
         $this->assertSame([$this->ids['pl'], $this->ids['any']], array_column($result['templates'], 'id'));
         $this->assertSame(2, $result['total']);
+        $this->assertFalse($result['language_fallback']);
         $first = $result['templates'][0];
         $this->assertSame('Przypomnienie 1', $first['subject']);
         $this->assertSame('pl', $first['lang']);
@@ -98,9 +99,9 @@ final class deepengage_templates_test extends mcp_testcase {
     }
 
     public function test_base_language_fits(): void {
-        $this->assertTrue(deepengage_templates::fits((object)['lang' => 'pl'], 'pl_wp'));
-        $this->assertTrue(deepengage_templates::fits((object)['lang' => ' '], 'en'));
-        $this->assertFalse(deepengage_templates::fits((object)['lang' => 'en'], 'pl'));
+        $this->assertTrue(\local_mcp4ccs\local\deepengage::fits((object)['lang' => 'pl'], 'pl_wp'));
+        $this->assertTrue(\local_mcp4ccs\local\deepengage::fits((object)['lang' => ' '], 'en'));
+        $this->assertFalse(\local_mcp4ccs\local\deepengage::fits((object)['lang' => 'en'], 'pl'));
     }
 
     public function test_participant_and_other_trainer_are_refused(): void {
@@ -119,6 +120,27 @@ final class deepengage_templates_test extends mcp_testcase {
             ['shortname' => 'SBX-DE'],
             ['shortname' => 'SBX-NONE']
         );
+    }
+
+    public function test_language_fallback_lists_all_templates(): void {
+        global $DB;
+        $DB->delete_records_select('deepengage_templates', 'lang <> :pl', ['pl' => 'pl']);
+        $this->getDataGenerator()->create_course(['shortname' => 'SBX-EN', 'lang' => 'en']);
+        $this->getDataGenerator()->enrol_user(
+            $this->teacher,
+            $DB->get_field('course', 'id', ['shortname' => 'SBX-EN']),
+            'editingteacher'
+        );
+
+        $result = $this->call($this->teacher, self::TOOL, ['shortname' => 'SBX-EN']);
+        $this->assertTrue($result['language_fallback']);
+        $this->assertTrue($result['all_languages']);
+        $this->assertSame([$this->ids['pl']], array_column($result['templates'], 'id'));
+        $this->assertStringContainsString('(en)', $result['note']);
+
+        $fitting = $this->call($this->teacher, self::TOOL, ['shortname' => 'SBX-DE']);
+        $this->assertFalse($fitting['language_fallback']);
+        $this->assertArrayNotHasKey('note', $fitting);
     }
 
     public function test_disabled_module_hides_the_tool_and_health_stays_ok(): void {

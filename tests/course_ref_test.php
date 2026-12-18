@@ -68,8 +68,11 @@ final class course_ref_test extends mcp_testcase {
                 'files' => [['filename' => 'a.txt', 'file_base64' => base64_encode('a')]]]],
             'mcp4ccs_course_completion_set' => ['write', ['activities' => [$cmid]]],
         ];
-        if (mcp\tool\deepengage_templates::available()) {
+        if (local\deepengage::available()) {
+            $template = $this->getDataGenerator()->get_plugin_generator('mod_deepengage')->create_template();
             $tools['mcp4ccs_deepengage_templates'] = ['read', []];
+            $tools['mcp4ccs_deepengage_create'] = ['write', ['section' => 0, 'name' => 'D',
+                'templates' => [['id' => (int)$template->id]]]];
         }
         if (mcp\tool\supervideo_create::available()) {
             $tools['mcp4ccs_supervideo_create'] = ['write', ['section' => 0, 'name' => 'V',
