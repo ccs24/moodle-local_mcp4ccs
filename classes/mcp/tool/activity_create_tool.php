@@ -24,6 +24,7 @@
 
 namespace local_mcp4ccs\mcp\tool;
 
+use cm_info;
 use context;
 use local_mcp4ccs\local\course_ref;
 use local_mcp4ccs\local\preview_labels;
@@ -77,6 +78,28 @@ abstract class activity_create_tool extends write_tool {
      * @return void
      */
     abstract protected function configure(stdClass $info, array $arguments, authenticated_identity $identity): void;
+
+    /**
+     * Capabilities needed in the course context besides mod/<module>:addinstance.
+     *
+     * @param array $arguments Arguments.
+     * @return string[]
+     */
+    protected function extra_capabilities(array $arguments): array {
+        return [];
+    }
+
+    /**
+     * Work after the activity exists, in the same transaction. Returns extra result fields.
+     *
+     * @param cm_info $cm New activity.
+     * @param array $arguments Arguments.
+     * @param authenticated_identity $identity Caller.
+     * @return array
+     */
+    protected function after_create(cm_info $cm, array $arguments, authenticated_identity $identity): array {
+        return [];
+    }
 
     /**
      * Input schema.
@@ -147,10 +170,11 @@ abstract class activity_create_tool extends write_tool {
      * @return array
      */
     public function execute(array $arguments, authenticated_identity $identity): array {
-        global $CFG;
+        global $CFG, $DB;
         require_once($CFG->dirroot . '/course/modlib.php');
         [$course, $context] = $this->target($arguments, (int)$identity->userid);
         $this->check($arguments, $course, $context);
+        $transaction = $DB->start_delegated_transaction();
         [, , , , $info] = prepare_new_moduleinfo_data($course, $this->module(), (int)$arguments['section']);
         $info->name = self::name($arguments);
         $intro = self::html($arguments['intro'] ?? '');
@@ -164,11 +188,13 @@ abstract class activity_create_tool extends write_tool {
         $this->configure($info, $arguments, $identity);
         $result = add_moduleinfo($info, $course);
         $cmid = (int)$result->coursemodule;
+        $extra = $this->after_create(get_fast_modinfo($course->id)->get_cm($cmid), $arguments, $identity);
+        $transaction->allow_commit();
         return [
             'course' => preview_labels::course($course),
             'cmid' => $cmid,
             'url' => (new moodle_url('/mod/' . $this->module() . '/view.php', ['id' => $cmid]))->out(false),
-        ];
+        ] + $extra;
     }
 
     /**
@@ -182,7 +208,8 @@ abstract class activity_create_tool extends write_tool {
     private function target(array $arguments, int $userid): array {
         $course = course_ref::course($arguments);
         $context = \context_course::instance($course->id);
-        if (!has_capability('mod/' . $this->module() . ':addinstance', $context, $userid)) {
+        $capabilities = array_merge(['mod/' . $this->module() . ':addinstance'], $this->extra_capabilities($arguments));
+        if (!has_all_capabilities($capabilities, $context, $userid)) {
             throw new api_exception('permission_denied', 403);
         }
         $number = (int)$arguments['section'];
@@ -230,7 +257,7 @@ abstract class activity_create_tool extends write_tool {
      * @param string $text Text.
      * @return string
      */
-    protected static function html(string $text): string {
+    public static function html(string $text): string {
         $text = trim($text);
         return preg_match('~</?[a-z][^>]*>~i', $text) ? clean_text($text, FORMAT_HTML) : nl2br(s($text));
     }
@@ -242,7 +269,7 @@ abstract class activity_create_tool extends write_tool {
      * @param string $message Message for the user.
      * @return api_exception
      */
-    protected static function invalid(string $path, string $message): api_exception {
+    public static function invalid(string $path, string $message): api_exception {
         return new api_exception('invalid_params', 400, $message, ['path' => $path, 'reason' => $message], $message);
     }
 }

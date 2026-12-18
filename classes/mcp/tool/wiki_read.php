@@ -63,8 +63,9 @@ final class wiki_read extends base_tool {
      * @return string
      */
     public function get_description(): string {
-        return 'Use to read a Wiki page by pageid from mcp4ccs_wiki_list. Returns the page text; long pages are '
-            . 'paginated (offset, next_offset).';
+        return 'Use to read a Wiki page by pageid from mcp4ccs_wiki_list. Returns the page text and its version (pass '
+            . 'it as expected_version to mcp4ccs_wiki_save_page); include_html adds the HTML source for editing. Long '
+            . 'pages are paginated (offset, next_offset).';
     }
 
     /**
@@ -78,6 +79,8 @@ final class wiki_read extends base_tool {
             'pageid' => ['type' => 'integer', 'minimum' => 1],
             'offset' => ['type' => 'integer', 'minimum' => 0],
             'limit' => ['type' => 'integer', 'minimum' => 1000, 'maximum' => 100000],
+            'include_html' => ['type' => 'boolean',
+                'description' => 'Also return the HTML source of the page, to edit it with mcp4ccs_wiki_save_page.'],
         ], ['cmid', 'pageid']);
     }
 
@@ -112,6 +115,11 @@ final class wiki_read extends base_tool {
         $wiki = wiki_pages::wiki($cm);
         $page = wiki_pages::page($wiki, (int)$arguments['pageid']);
         $html = format_text((string)$page->cachedcontent, FORMAT_HTML, ['context' => $cm->context, 'filter' => false]);
+        $version = wiki_get_current_version($page->id);
+        $source = [];
+        if (!empty($arguments['include_html'])) {
+            $source = ['format' => $version->contentformat, 'html' => (string)$version->content];
+        }
         return [
             'cmid' => (int)$cm->id,
             'name' => content_access::name($cm),
@@ -119,7 +127,8 @@ final class wiki_read extends base_tool {
             'pageid' => (int)$page->id,
             'title' => format_string($page->title, true, ['context' => $cm->context]),
             'timemodified' => (int)$page->timemodified,
-        ] + content_access::paginate_text(
+            'version' => (int)$version->version,
+        ] + $source + content_access::paginate_text(
             text::from_html($html),
             (int)($arguments['offset'] ?? 0),
             (int)($arguments['limit'] ?? self::DEFAULT_LIMIT)

@@ -114,6 +114,12 @@ final class activity_create_test extends mcp_testcase {
         $this->assertSame(0, $DB->count_records('folder'));
     }
 
+    public function test_folder_description_limits_file_size(): void {
+        $description = (new \local_mcp4ccs\mcp\tool\folder_create())->get_description();
+        $this->assertStringContainsString('up to a few MB', $description);
+        $this->assertStringContainsString('in Moodle in the browser', $description);
+    }
+
     /**
      * Video addresses.
      *
