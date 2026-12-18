@@ -16,18 +16,21 @@
 
 namespace local_mcp4ccs;
 
+use local_mcp4ccs\mcp\tool\supervideo_create;
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/mcp_testcase.php');
 
 /**
- * Tool mcp4ccs_folder_create.
+ * Tools mcp4ccs_folder_create and mcp4ccs_supervideo_create.
  *
  * @package   local_mcp4ccs
  * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \local_mcp4ccs\mcp\tool\activity_create_tool
  * @covers    \local_mcp4ccs\mcp\tool\folder_create
+ * @covers    \local_mcp4ccs\mcp\tool\supervideo_create
  */
 final class activity_create_test extends mcp_testcase {
     /** @var \stdClass */
@@ -109,5 +112,100 @@ final class activity_create_test extends mcp_testcase {
             'write'
         );
         $this->assertSame(0, $DB->count_records('folder'));
+    }
+
+    /**
+     * Video addresses.
+     *
+     * @return array
+     */
+    public static function video_urls(): array {
+        return [
+            'vimeo' => ['https://vimeo.com/76979871', 'vimeo', '76979871', false],
+            'vimeo hash path' => ['https://vimeo.com/76979871/abc123def4', 'vimeo', '76979871', true],
+            'vimeo hash query' => ['https://player.vimeo.com/video/76979871?h=abc123def4', 'vimeo', '76979871', true],
+            'youtube' => ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'youtube', 'dQw4w9WgXcQ', false],
+            'youtube short' => ['https://youtu.be/dQw4w9WgXcQ', 'youtube', 'dQw4w9WgXcQ', false],
+        ];
+    }
+
+    /**
+     * Sources are recognised from the text of the address.
+     *
+     * @dataProvider video_urls
+     * @param string $url Address.
+     * @param string $source Source.
+     * @param string $id Video id.
+     * @param bool $private Private hash.
+     */
+    public function test_supervideo_sources(string $url, string $source, string $id, bool $private): void {
+        if (!supervideo_create::available()) {
+            $this->markTestSkipped('mod_supervideo is not installed.');
+        }
+        $this->assertSame([$source, $id, $private], supervideo_create::source($url));
+    }
+
+    public function test_supervideo_create(): void {
+        global $DB;
+        if (!supervideo_create::available()) {
+            $this->markTestSkipped('mod_supervideo is not installed.');
+        }
+        $args = ['courseid' => (int)$this->course->id, 'section' => 1, 'name' => 'Nagranie',
+            'videourl' => 'https://vimeo.com/76979871/abc123def4'];
+        $pending = $this->call($this->teacher, 'mcp4ccs_supervideo_create', $args, 'write');
+        $this->assertSame(['vimeo', '76979871', true], [$pending['preview']['source'], $pending['preview']['video_id'],
+            $pending['preview']['private_link']]);
+        [, $result] = $this->write($this->teacher, 'mcp4ccs_supervideo_create', $args);
+        $cm = get_fast_modinfo($this->course->id)->get_cm($result['cmid']);
+        $this->assertTrue($cm->uservisible);
+        $record = $DB->get_record('supervideo', ['id' => $cm->instance]);
+        $this->assertSame(['vimeo', 'https://vimeo.com/76979871/abc123def4'], [$record->origem, $record->videourl]);
+
+        // YouTube: Super Video itself asks YouTube for the player size; the test answers instead.
+        \curl::mock_response(json_encode(['width' => 640, 'height' => 360]));
+        [, $result] = $this->write(
+            $this->teacher,
+            'mcp4ccs_supervideo_create',
+            ['videourl' => 'https://youtu.be/dQw4w9WgXcQ'] + $args
+        );
+        $record = $DB->get_record('supervideo', ['id' => get_fast_modinfo($this->course->id)->get_cm($result['cmid'])->instance]);
+        $this->assertSame(['youtube', '640x360'], [$record->origem, $record->playersize]);
+    }
+
+    public function test_supervideo_refusals(): void {
+        if (!supervideo_create::available()) {
+            $this->markTestSkipped('mod_supervideo is not installed.');
+        }
+        $args = ['courseid' => (int)$this->course->id, 'section' => 1, 'name' => 'Nagranie'];
+        foreach (['https://example.com/video.mp4', 'vimeo.com/76979871', 'https://vimeo.com/channels/staff'] as $url) {
+            $this->assert_call_fails(
+                'invalid_params',
+                $this->teacher,
+                'mcp4ccs_supervideo_create',
+                $args + ['videourl' => $url],
+                'write'
+            );
+        }
+        $this->assert_call_fails(
+            'invalid_params',
+            $this->teacher,
+            'mcp4ccs_supervideo_create',
+            $args + ['videourl' => 'https://vimeo.com/76979871', 'completion_percent' => 80],
+            'write'
+        );
+    }
+
+    public function test_supervideo_completion_percent(): void {
+        global $DB;
+        if (!supervideo_create::available()) {
+            $this->markTestSkipped('mod_supervideo is not installed.');
+        }
+        $DB->set_field('course', 'enablecompletion', 1, ['id' => $this->course->id]);
+        [$preview, $result] = $this->write($this->teacher, 'mcp4ccs_supervideo_create', ['courseid' => (int)$this->course->id,
+            'section' => 0, 'name' => 'Nagranie', 'videourl' => 'https://vimeo.com/76979871', 'completion_percent' => 80]);
+        $this->assertSame('watched 80%', $preview['completion']);
+        $cm = get_fast_modinfo($this->course->id)->get_cm($result['cmid']);
+        $this->assertSame(COMPLETION_TRACKING_AUTOMATIC, (int)$cm->completion);
+        $this->assertSame(80, (int)$DB->get_field('supervideo', 'completionpercent', ['id' => $cm->instance]));
     }
 }
