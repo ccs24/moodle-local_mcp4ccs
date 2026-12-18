@@ -70,6 +70,7 @@ Wspólne zasady:
 | `mcp4ccs_data_add_entry` (zapis) | `cmid`, `values` (nazwa pola → wartość, lista dla pól wielokrotnego wyboru), `groupid` | Wpis jak formularz `mod/data/edit.php`. Uprawnienie `mod/data:writeentry` |
 | `mcp4ccs_wiki_create` (zapis) | kurs, `section`, `name`, `intro`, `mode` (`collaborative`/`individual`), `firstpagetitle`, `firstpagecontent` (HTML), `visible` | Wiki ze stronami HTML, opcjonalnie z treścią strony startowej. Uprawnienia `moodle/course:manageactivities`, `mod/wiki:addinstance`; z treścią także `mod/wiki:createpage`, `mod/wiki:editpage` |
 | `mcp4ccs_wiki_save_page` (zapis) | `cmid`, `title`, `content` (HTML), `groupid`, `userid` (tylko własny), `expected_version` | Nowa strona albo nowa wersja istniejącej. Uprawnienie `mod/wiki:editpage`, nowa strona także `mod/wiki:createpage` |
+| `mcp4ccs_deepengage_templates` | kurs, `all_languages` | Szablony e-maili DeepEngage pasujące do języka kursu (albo wszystkie): `id`, `name`, `subject`, `lang`, początek treści (300 znaków) jako tekst. Rejestrowane tylko, gdy `mod_deepengage` jest zainstalowany i włączony |
  
 ### 4.0 Narzędzia zapisu
  
@@ -233,6 +234,12 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 3. Czy udostępniać AI transkrypcje, które trener ukrył w aktywności (domyślnie nie).
  
 
+### 4.0.5 DeepEngage (M16)
+
+- **`mcp4ccs_deepengage_templates`**: szablony są globalne (`deepengage_templates`); kurs wyznacza język (`course.lang`, inaczej język serwisu). Pasuje szablon bez języka, w tym samym języku albo w tym samym języku bazowym (`pl` i `pl_wp`). Status trenera w kursie jak w innych narzędziach (`content_access::require_course`). Do 200 szablonów (`truncated`).
+- **Dostępność**: narzędzia z publiczną statyczną `available()` są pomijane przez dostawcę, gdy moduł nie jest zainstalowany lub jest wyłączony (`modules.visible` = 0); `tools_health` liczy tylko narzędzia dostępne, więc liczba zgadza się z modułem i bez niego.
+- **`mcp4ccs_deepengage_create` wstrzymane.** `mod_deepengage` 0.1.1 wysyła przypomnienia także z ukrytej aktywności i z ukrytej sekcji (test `deepengage_reminders_test`), więc tworzenie ukrytej aktywności nie chroni przed e-mailami z niedokończonej konfiguracji. Szczegóły i proponowana poprawka modułu w „Decyzje odłożone”.
+
 ## 11. Wskazówki dla skilli
 
 Skill to instrukcja po stronie klienta (np. „zbuduj moduł kursu CCS”). Ta sekcja opisuje, jak skill ma używać mcp4ccs, żeby trener potwierdzał świadomie, a kurs był sprawdzony.
@@ -266,6 +273,7 @@ Skill to instrukcja po stronie klienta (np. „zbuduj moduł kursu CCS”). Ta s
 | Wiki i strony | `mcp4ccs_wiki_create`, `mcp4ccs_wiki_save_page` (najpierw `mcp4ccs_wiki_read` z `include_html`) |
 | Odczyt lekcji, SCORM, H5P | `mcp4ccs_lesson_read` (cała lekcja jednym wywołaniem; `lesson_get_page` z `local_mcp` tylko dla pojedynczej strony), `mcp4ccs_scorm_read`, `mcp4ccs_h5p_read`; narzędzie wskazuje `read_with` w `mcp4ccs_course_outline` |
 | Warunki ukończenia kursu | `mcp4ccs_course_completion_set` |
+| Przypomnienia DeepEngage | szablony: `mcp4ccs_deepengage_templates`; aktywność dodaje trener w przeglądarce, na końcu budowy kursu (narzędzie zapisu wstrzymane do poprawki modułu, 4.0.5) |
 | Zadanie, strona, etykieta, quiz, forum, sekcja | `assign_create_activity`, `page_create_activity`, `label_create_activity`, narzędzia quizu i forum, `create_section` z `local_mcp` |
 | Ukończenie aktywności, ograniczenia, grupy | `set_activity_completion`, `set_activity_restrictions`, narzędzia grup z `local_mcp` |
 | Osoba do zapisu, zapis | `mcp4ccs_user_find`, potem `enrol_user` |
@@ -351,6 +359,7 @@ Krok 2 używa `cmid` z wyniku kroku 1. Krok 4 podaje wszystkie aktywności wymag
 - **`mcp4ccs_lesson_read` zamiast `local_mcp` (M15)** — `lesson_get_navigation` daje tytuły i przejścia liczbowe bez treści, `lesson_get_page` jedną stronę; cała lekcja to 1 + N wywołań, a przejścia trzeba tłumaczyć ręcznie. Oba wymagają `mod/lesson:edit`.
 - **Lekcja z odpowiedziami (M15, odstępstwo od M4)** — M4 zakładał strony treści bez odpowiedzi. Od 2026-12-17 narzędzia są tylko dla trenerów (sekcja 5), a skill sprawdzający lekcję potrzebuje odpowiedzi i przejść, więc są zwracane z poprawnością.
 - **SCORM bez cache ekstrakcji (M15)** — tekst z HTML jest szybki; cache plików (`local_mcp4ccs_extract`) jest kluczowany po `contenthash` jednego pliku, a paczka to wiele plików.
+- **Decyzje właściciela po M15 (2026-12-18)** — tworzenia SCORM przez MCP nie robimy: trener i tak wgrywa ZIP w przeglądarce, a rozpakowanie dużej paczki grozi przekroczeniem czasu żądania. Paczek Articulate i iSpring (treść w JS) nie czytamy; treść przenosimy do H5P, Bazy danych lub innych aktywności Moodle. Odpowiedzi w `mcp4ccs_lesson_read` dostępne dla każdego trenera kursu.
 - **Wielkość liter nagłówków (M15)** — `text::from_html()` zamienia `h1`–`h6` na akapity, bo `html_to_text()` pisał nagłówki wielkimi literami. Dotyczy wszystkich narzędzi odczytu mcp4ccs.
 
 ## Decyzje odłożone
@@ -370,8 +379,5 @@ Krok 2 używa `cmid` z wyniku kroku 1. Krok 4 podaje wszystkie aktywności wymag
 
   Wybrane D: zgłoszenie do autora `local_mcp` (punkt rozszerzeń dla zbiorczego potwierdzenia z pełnymi kontrolami każdego kroku i możliwość dopisania instrukcji serwera). Do tego czasu skille korzystają z `workflow_sequence` (sekcja 11). Narzędzi `mcp4ccs_assign_create` i `mcp4ccs_activity_completion_set` nie dodajemy.
 
-- **Tworzenie SCORM (zbadane w M15, decyzja Grzegorza)** — narzędzie MCP nie przyjmie paczki ZIP (Base64 do kilku MB, paczki mają zwykle kilkadziesiąt MB). Warianty:
-  - **paczka z pliku już w Moodle** (folder kursu, pliki prywatne trenera): narzędzie kopiuje plik do obszaru roboczego i tworzy SCORM przez `add_moduleinfo()` (`packagefile`), Moodle sam rozpakowuje i sprawdza paczkę (`scorm_parse`). Ryzyka: pliki prywatne są poza kontekstem kursu (trzeba sprawdzić właściciela), paczka z folderu pozostaje widoczna dla uczestników, walidacja paczki może trwać przy dużych plikach; błędna paczka daje błąd dopiero przy parsowaniu.
-  - **typ `external`** (adres `imsmanifest.xml`): Moodle pobiera manifest przez sieć (`scorm_parse` z `download_file_content`), treść zostaje na obcym serwerze. Ryzyka: wymaga `scorm/allowtypeexternal` (domyślnie wyłączone), SSRF i dostępność obcego serwera, brak kontroli nad treścią, śledzenie postępów zależy od CORS/same-origin.
-  - Rekomendacja: wariant z pliku w Moodle, tylko z folderu lub zasobu tego samego kursu; `external` pominąć.
 - **DeepEngage (inwentaryzacja M15, decyzja Grzegorza)** — `mod_deepengage` 0.1.1 przypomina e-mailem o nieukończonych aktywnościach sekcji; nie ma treści do czytania przez AI (szablony e-maili są globalne, zarządza nimi administrator). Propozycja zakresu narzędzia zapisu w raporcie M15.
+- **`mcp4ccs_deepengage_create` (wstrzymane w M16 do poprawki modułu)** — zadanie `send_reminders` (`manager::process_user_state()`) sprawdza tylko: stan `waiting`/`active`, istnienie aktywności w `modinfo`, `section_info::available` (warunki dostępu sekcji), aktywności sekcji z ukończeniem, listę szablonów i liczniki. Nie sprawdza `visible`/`uservisible` aktywności ani widoczności sekcji. Stan powstaje przy dodaniu aktywności (`activate_for_all_enrolled`) albo przy zapisie uczestnika; licznik biegnie od `activated_at`, więc po odkryciu po dłuższym czasie e-mail wychodzi przy najbliższym uruchomieniu zadania. Pierwszy e-mail czeka `next_activity_delay`, a nie `start_delay` (Timer 1 nie działa), a `start_trigger`/`start_deepengage` nie są używane przez zadanie. Proponowana poprawka modułu: w `process_user_state()` pomijać stan, gdy aktywność DeepEngage albo jej sekcja nie jest `uservisible` dla uczestnika, i przy świeżym stanie (`last_mail_sent` = 0) przesuwać wtedy `activated_at` na bieżący czas, żeby liczyć od odkrycia; w `get_tracked_activities()` pomijać aktywności niewidoczne dla uczestnika. Po poprawce: odwrócić asercje „module gap” w `deepengage_reminders_test` i wdrożyć narzędzie według M16.

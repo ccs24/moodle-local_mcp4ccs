@@ -1,5 +1,15 @@
 # Changes
 
+## 0.10.0 (2026121804)
+
+- New `mcp4ccs_deepengage_templates`: the DeepEngage e-mail templates that fit the course language (or all
+  of them with `all_languages`): id, name, subject, language and the first 300 characters of the body as
+  plain text. Trainers of the course only. Registered only when mod_deepengage is installed and enabled.
+- The provider leaves out every tool with a static `available()` that returns false, so `tools_health`
+  counts the same tools as `tools/list` with and without optional modules.
+- `mcp4ccs_deepengage_create` is not added: mod_deepengage 0.1.1 sends reminders from a hidden activity
+  and from a hidden section (see `deepengage_reminders_test`). It waits for a module fix.
+
 ## 0.9.0 (2026121803)
 
 - New `mcp4ccs_scorm_read`: SCORM structure from the parsed imsmanifest.xml (organizations and SCOs in order)
