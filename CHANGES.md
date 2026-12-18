@@ -1,5 +1,18 @@
 # Changes
 
+## 0.6.0 (2026121800)
+
+- New WRITE tool `mcp4ccs_folder_create`: a Folder with files, in the file format of `resource_create_activity`.
+- New WRITE tool `mcp4ccs_supervideo_create`: a Super Video activity for a Vimeo (also private links) or
+  YouTube address, optionally complete after watching a percentage. Registered only with `mod_supervideo`.
+- New WRITE tool `mcp4ccs_course_completion_set`: the activities required to complete the course. Replaces
+  the activity conditions only; refused while the conditions are locked by completion data.
+- Every `mcp4ccs_*` tool with a course parameter accepts `shortname` instead of `courseid` and shows the
+  course (`id`, `shortname`, `fullname`) in its result.
+- `mcp4ccs_grading_queue`: the groups of each participant that the grader may see.
+- Hidden tools: the default list always applies. New settings `hiddentools_extra` (more hidden tools) and
+  `hiddentools_shown` (default tools to show) replace `hiddentools`, which the upgrade migrates.
+
 ## 0.5.0 (2026121703)
 
 - New WRITE tool `mcp4ccs_rubric_create`: creates the rubric of an assignment and makes it the grading
