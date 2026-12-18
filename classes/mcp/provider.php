@@ -32,6 +32,7 @@ use local_mcp4ccs\mcp\tool\data_add_entry;
 use local_mcp4ccs\mcp\tool\data_create;
 use local_mcp4ccs\mcp\tool\data_list;
 use local_mcp4ccs\mcp\tool\data_read;
+use local_mcp4ccs\mcp\tool\deepengage_templates;
 use local_mcp4ccs\mcp\tool\file_list;
 use local_mcp4ccs\mcp\tool\file_read;
 use local_mcp4ccs\mcp\tool\folder_create;
@@ -60,7 +61,7 @@ use local_mcp\extension\write_provider_interface;
  * reported by mcp4ccs_whoami (tools_health); local_mcp would otherwise drop every tool of the provider.
  */
 final class provider implements read_provider_interface, write_provider_interface {
-    /** @var string[] READ tool classes. */
+    /** @var string[] READ tool classes. A class with a static available() is listed only when it returns true. */
     public const READ_TOOLS = [
         whoami::class,
         course_outline::class,
@@ -77,9 +78,10 @@ final class provider implements read_provider_interface, write_provider_interfac
         wiki_read::class,
         user_find::class,
         grading_queue::class,
+        deepengage_templates::class,
     ];
 
-    /** @var string[] WRITE tool classes. supervideo_create only when mod_supervideo is installed. */
+    /** @var string[] WRITE tool classes, filtered like READ_TOOLS: supervideo_create only with mod_supervideo. */
     public const WRITE_TOOLS = [
         course_create::class,
         rubric_create::class,
@@ -120,7 +122,7 @@ final class provider implements read_provider_interface, write_provider_interfac
      * @return string[]
      */
     public static function read_classes(): array {
-        return self::$testclasses['read'] ?? self::READ_TOOLS;
+        return self::installed(self::$testclasses['read'] ?? self::READ_TOOLS);
     }
 
     /**
@@ -129,9 +131,18 @@ final class provider implements read_provider_interface, write_provider_interfac
      * @return string[]
      */
     public static function write_classes(): array {
-        $classes = self::$testclasses['write'] ?? self::WRITE_TOOLS;
-        return array_values(array_filter($classes, fn($class) => $class !== supervideo_create::class
-            || tool_health::guard(fn() => supervideo_create::available())));
+        return self::installed(self::$testclasses['write'] ?? self::WRITE_TOOLS);
+    }
+
+    /**
+     * Leave out tools whose module is missing: classes with a static available() that returns false or fails.
+     *
+     * @param string[] $classes Tool classes.
+     * @return string[]
+     */
+    private static function installed(array $classes): array {
+        return array_values(array_filter($classes, fn($class) => !method_exists($class, 'available')
+            || tool_health::guard(fn() => $class::available())));
     }
 
     /**

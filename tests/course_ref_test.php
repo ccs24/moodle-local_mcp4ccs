@@ -68,6 +68,9 @@ final class course_ref_test extends mcp_testcase {
                 'files' => [['filename' => 'a.txt', 'file_base64' => base64_encode('a')]]]],
             'mcp4ccs_course_completion_set' => ['write', ['activities' => [$cmid]]],
         ];
+        if (mcp\tool\deepengage_templates::available()) {
+            $tools['mcp4ccs_deepengage_templates'] = ['read', []];
+        }
         if (mcp\tool\supervideo_create::available()) {
             $tools['mcp4ccs_supervideo_create'] = ['write', ['section' => 0, 'name' => 'V',
                 'videourl' => 'https://vimeo.com/76979871']];
