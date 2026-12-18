@@ -1,5 +1,14 @@
 # Changes
 
+## 0.8.0 (2026121802)
+
+- `mcp4ccs_whoami` returns `tools_health` to trainers: the mcp4ccs tools expected on this site, how many
+  local_mcp registered in the current request and, for each missing tool, the error class and a short
+  message without file paths. It shows the failure of M12, which only reached the server error log.
+- The provider builds each tool on its own, so a tool that fails to build no longer removes the others.
+- SPEC: guidance for skills that build courses through the connector, and the postponed plan tool with
+  the reasons.
+
 ## 0.7.0 (2026121801)
 
 - New WRITE tool `mcp4ccs_data_create`: a Database activity with fields of the types text, textarea,

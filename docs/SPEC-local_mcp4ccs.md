@@ -168,6 +168,18 @@ Etap 2: adapter `mod_lessonvideo` (rozdziały z `lessonvideo_chapters` jako spis
 - `hiddentools_extra` i `hiddentools_shown` (od 0.6.0, zastępują `hiddentools`): ukryte = (lista domyślna z `classes/local/hidden_tools.php` ∪ dodatkowe) − wyjątki. Lista domyślna działa zawsze i zmienia się z wtyczką.
 - Czy udostępniać transkrypcję, gdy w supervideo wyłączono `transcriptenabled` (domyślnie: nie).
  
+**Kontrola zdrowia narzędzi (M14, 0.8.0):** `mcp4ccs_whoami` zwraca trenerowi `tools_health`. Zawiera:
+- `status`: `ok` albo `missing_tools`;
+- `expected`: oczekiwane narzędzia mcp4ccs, czyli wszystkie z `provider::READ_TOOLS` i `WRITE_TOOLS`, a `mcp4ccs_supervideo_create` tylko z `mod_supervideo`;
+- `expected_count` i `registered_count`;
+- `missing`: dla każdego brakującego narzędzia nazwę, klasę wyjątku i komunikat do 200 znaków bez ścieżek plików.
+
+Jak działa:
+- Zarejestrowane narzędzia to nazwy z `local_mcp\read\registry::get_tools()` i `local_mcp\write\registry::get_tools()` w tym samym żądaniu. Sprawdzenie widzi więc to samo co konektor, także w żądaniu WWW, gdzie w M12 brakowało biblioteki.
+- Brakujące narzędzie jest budowane ponownie, żeby poznać błąd. Gdy zbuduje się bez błędu, komunikat wskazuje na konflikt nazwy lub brak obsługi w `local_mcp` (`tool_provider_failed` w logu serwera).
+- Dostawca buduje każde narzędzie osobno (`tool_health::build()`), więc jedno zepsute narzędzie nie usuwa pozostałych.
+- Uczestnik bez statusu trenera nie dostaje tego pola.
+
 Strona diagnostyczna (admin): dostępność `pdftotext`, wersja `local_mcp`, wykryte integracje (supervideo z informacją, czy obsługuje transkrypcje Vimeo), stan cache ekstrakcji, lista narzędzi widocznych dla przykładowego studenta.
  
 Privacy API: plugin nie przechowuje danych osobowych (cache ekstrakcji to treść plików) — `null_provider` z uzasadnieniem, chyba że w trakcie implementacji pojawią się dane użytkownika.
@@ -206,6 +218,57 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 2. Kto jest „ograniczonym użytkownikiem”: nieaktualne od 2026-12-17 (sekcja 5).
 3. Czy udostępniać AI transkrypcje, które trener ukrył w aktywności (domyślnie nie).
  
+
+## 11. Wskazówki dla skilli
+
+Skill to instrukcja po stronie klienta (np. „zbuduj moduł kursu CCS”). Ta sekcja opisuje, jak skill ma używać mcp4ccs, żeby trener potwierdzał świadomie, a kurs był sprawdzony.
+
+1. **Zacznij od `mcp4ccs_whoami`.**
+   - Konto, kursy z `is_trainer_here=true`, kategorie do tworzenia kursów.
+   - `tools_health.status` = `ok`. Inaczej zgłoś trenerowi brakujące narzędzia i nie obchodź ich innymi.
+2. **Kurs podawaj przez `shortname`** dokładnie tak, jak napisał trener. Każdy wynik zawiera `course` (`id`, `shortname`, `fullname`): sprawdź, że to ten kurs.
+3. **Najpierw rozmowa, potem zapis.** Przygotuj z trenerem w rozmowie całą treść (nazwy, opisy, kryteria rubryki, pola Bazy, strony wiki) i listę kroków z narzędziami. Trener zatwierdza listę w rozmowie, zanim cokolwiek trafi do Moodle.
+4. **Zapis krok po kroku przez `workflow_sequence`** (oficjalny mechanizm `local_mcp`):
+   - `action=start` z `courseid` i listą `{title, tool}`;
+   - dla każdego kroku: wywołanie narzędzia z `workflow_id` i `workflow_step`, pokazanie podglądu, potwierdzenie trenera, ponowne wywołanie z `confirmation_token`;
+   - przejście dalej przez `action=next`.
+   - Każdy zapis ma własny podgląd i własne potwierdzenie, nie łącz ich.
+5. **Sprawdzaj stan po każdym kroku i na końcu** narzędziami odczytu:
+   - `mcp4ccs_course_outline` (sekcje, aktywności, ukończenie);
+   - `mcp4ccs_file_list`;
+   - `mcp4ccs_data_list`;
+   - `mcp4ccs_wiki_list` i `mcp4ccs_wiki_read`;
+   - `mcp4ccs_grading_queue`.
+   - Brak elementu albo błąd zatrzymuje sekwencję; nie ponawiaj zapisu bez nowego podglądu.
+6. **Narzędzie mcp4ccs tam, gdzie jest odpowiednik, `local_mcp` dla reszty:**
+
+| Zadanie | Narzędzie |
+|---|---|
+| Nowy kurs (z zapisem autora) | `mcp4ccs_course_create` (nie `create_course`) |
+| Rubryka i ocena rubryką | `mcp4ccs_rubric_create`, `mcp4ccs_rubric_grade`, kolejka `mcp4ccs_grading_queue` |
+| Folder z plikami (do kilku MB) | `mcp4ccs_folder_create` |
+| Nagranie Vimeo/YouTube | `mcp4ccs_supervideo_create` |
+| Baza danych i wpisy | `mcp4ccs_data_create`, `mcp4ccs_data_add_entry` |
+| Wiki i strony | `mcp4ccs_wiki_create`, `mcp4ccs_wiki_save_page` (najpierw `mcp4ccs_wiki_read` z `include_html`) |
+| Warunki ukończenia kursu | `mcp4ccs_course_completion_set` |
+| Zadanie, strona, etykieta, quiz, forum, sekcja | `assign_create_activity`, `page_create_activity`, `label_create_activity`, narzędzia quizu i forum, `create_section` z `local_mcp` |
+| Ukończenie aktywności, ograniczenia, grupy | `set_activity_completion`, `set_activity_restrictions`, narzędzia grup z `local_mcp` |
+| Osoba do zapisu, zapis | `mcp4ccs_user_find`, potem `enrol_user` |
+
+7. **Wiki w kursie z trybem grup:** najpierw `mcp4ccs_wiki_create` bez `firstpagecontent`, potem `mcp4ccs_wiki_save_page` z `groupid` dla każdej grupy, jako osobne kroki sekwencji.
+
+Przykład sekwencji „zadanie z rubryką i ukończeniem” w kursie `SBX-M10`. `courseid` w `workflow_sequence` pochodzi z wyniku `mcp4ccs_whoami` albo `mcp4ccs_course_outline`:
+
+```json
+{"action": "start", "courseid": 8, "items": [
+  {"title": "Zadanie «Plan konta» (100 pkt)", "tool": "assign_create_activity"},
+  {"title": "Rubryka: Cel, Kroki", "tool": "mcp4ccs_rubric_create"},
+  {"title": "Ukończenie zadania po ocenie", "tool": "set_activity_completion"},
+  {"title": "Zadanie w warunkach ukończenia kursu", "tool": "mcp4ccs_course_completion_set"}
+]}
+```
+
+Krok 2 używa `cmid` z wyniku kroku 1. Krok 4 podaje wszystkie aktywności wymagane do ukończenia, bo narzędzie zastępuje listę aktywności. Obecne warunki skill odczytuje wcześniej (`mcp4ccs_course_outline`).
 
 ## Decyzje
 
@@ -266,3 +329,23 @@ Interaktywna transkrypcja pod wideo (robimy w `mod_supervideo`), SCORM, Workshop
 - **`wiki_create` w kursie z grupami (M13)** — gdy nowe aktywności kursu dostają tryb grup, każda grupa ma własną stronę startową, więc `firstpagecontent` → `invalid_params` z prośbą o `wiki_save_page` z `groupid`.
 - **`wiki_read`: wersja i źródło HTML (M13)** — `version` jest potrzebna do `expected_version`; `include_html` zwraca źródło strony, żeby edycja nie gubiła formatowania (zwykły odczyt daje sam tekst).
 - **Grupa bez `groupid` (M13)** — formularz używa grupy wybranej w sesji przeglądarki; przez MCP sesji nie ma, więc narzędzie bierze jedyną dostępną grupę albo prosi o wybór.
+- **Decyzje właściciela po M13 (2026-12-18)** — wpisy trenera w Bazie od razu zatwierdzone, jak w przeglądarce; wiki w kursie z grupami: najpierw wiki bez treści, potem strona dla każdej grupy; pola plikowe, edycja i usuwanie wpisów, cudze podwiki i inne formaty wiki odłożone do zgłoszenia potrzeby; `version` i `include_html` w `wiki_read` zaakceptowane.
+- **Kontrola zdrowia (M14)** — wariant z mcp4ccs, bo `local_mcp` nie zapisuje ani nie udostępnia wyniku rejestracji (tylko `error_log`). Dostawca buduje narzędzia pojedynczo, żeby jeden błąd nie usuwał wszystkich (jak w M12).
+- **`workflow_sequence` widoczne (decyzja właściciela, 2026-12-18, M14)** — oficjalny sposób `local_mcp` na zmiany wieloetapowe; nie trafia na listę ukrytych.
+
+## Decyzje odłożone
+
+- **`mcp4ccs_plan`: jedno potwierdzenie na plan zmian (odłożone 2026-12-18, M14).** Ustalenia w `local_mcp` 1.4.17:
+  - Ścieżka zapisu jest w prywatnej `mcp_server::call_tool()`: zakres, schemat i normalizacja tekstu, `resolve_context()`, `capability_guard`, polityki `authorize_tool()`, podgląd, token potwierdzenia, `execute()`, `local_mcp_audit`.
+  - Token potwierdzenia jest jednorazowy i związany z użytkownikiem, surowym tokenem dostępu, narzędziem, skrótem argumentów, kontekstem i czasem `confirmationttl`. Narzędzie w `execute()` nie dostaje surowego tokenu.
+  - Publiczne API dla rozszerzeń to tylko dostawcy narzędzi i polityki. Dokumentacja `local_mcp` mówi, że zmiany danych wymagają potwierdzenia.
+  - Instrukcje serwera to stały tekst w prywatnej `discovery::instructions()`, z zasadą „do not batch confirmations”; rozszerzenie ich nie zmieni.
+  - Dziennik przyjmuje tylko stałe pola; plan i jego kroki łączy jedynie wspólne `request_id`.
+
+  Rozważone warianty:
+  - **A.** Plan tylko z narzędzi mcp4ccs. Pokrywa za mało tego, czego potrzebuje skill budujący kurs.
+  - **B.** Odtworzenie ścieżki `call_tool()` w mcp4ccs. Zastępuje potwierdzenia `local_mcp`.
+  - **C.** Reflection do prywatnego `call_tool()`, które samo zatwierdza tokeny kroków. Obchodzi potwierdzenia.
+  - **D.** Oficjalny punkt rozszerzeń w `local_mcp`.
+
+  Wybrane D: zgłoszenie do autora `local_mcp` (punkt rozszerzeń dla zbiorczego potwierdzenia z pełnymi kontrolami każdego kroku i możliwość dopisania instrukcji serwera). Do tego czasu skille korzystają z `workflow_sequence` (sekcja 11). Narzędzi `mcp4ccs_assign_create` i `mcp4ccs_activity_completion_set` nie dodajemy.
