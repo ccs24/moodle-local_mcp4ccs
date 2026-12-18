@@ -86,4 +86,10 @@ final class hidden_tools_test extends \advanced_testcase {
         $this->assertSame([false, '', ''], $this->settings());
         $this->assertSame(hidden_tools::DEFAULTS, hidden_tools::names());
     }
+
+    public function test_workflow_sequence_is_not_hidden_by_default(): void {
+        $this->resetAfterTest();
+        $this->assertNotContains('workflow_sequence', local\hidden_tools::DEFAULTS);
+        $this->assertNotContains('workflow_sequence', local\hidden_tools::names());
+    }
 }
