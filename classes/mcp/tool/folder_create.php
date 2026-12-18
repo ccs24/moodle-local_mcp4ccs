@@ -65,7 +65,9 @@ final class folder_create extends activity_create_tool {
      */
     public function get_description(): string {
         return 'Use to add a Folder activity with files to a course section. Each file is {filename, file_base64} as in '
-            . 'resource_create_activity. File names must be unique; each file must fit the upload limit of the course. '
+            . 'resource_create_activity. Files travel in the call as Base64, so keep them small: up to a few MB in all. Larger '
+            . 'files the trainer uploads in Moodle in the browser. File names must be unique; each file must fit the upload '
+            . 'limit of the course. '
             . 'display: page (own page, default) or inline (on the course page). ' . course_ref::HINT;
     }
 
