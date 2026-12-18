@@ -27,6 +27,7 @@ namespace local_mcp4ccs\mcp;
 use local_mcp4ccs\mcp\tool\course_completion_set;
 use local_mcp4ccs\mcp\tool\course_create;
 use local_mcp4ccs\mcp\tool\course_outline;
+use local_mcp4ccs\mcp\tool\data_add_entry;
 use local_mcp4ccs\mcp\tool\data_create;
 use local_mcp4ccs\mcp\tool\data_list;
 use local_mcp4ccs\mcp\tool\data_read;
@@ -87,6 +88,7 @@ final class provider implements read_provider_interface, write_provider_interfac
             new folder_create(),
             new course_completion_set(),
             new data_create(),
+            new data_add_entry(),
         ];
         if (supervideo_create::available()) {
             $tools[] = new supervideo_create();

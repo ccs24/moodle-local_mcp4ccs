@@ -23,13 +23,15 @@ defined('MOODLE_INTERNAL') || die();
 require_once(__DIR__ . '/mcp_testcase.php');
 
 /**
- * Tool mcp4ccs_data_create.
+ * Tools mcp4ccs_data_create and mcp4ccs_data_add_entry.
  *
  * @package   local_mcp4ccs
  * @copyright 2026 Customer Centric Selling Poland sp. z o.o. {@link https://customercentric.pl}
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers    \local_mcp4ccs\mcp\tool\data_create
+ * @covers    \local_mcp4ccs\mcp\tool\data_add_entry
  * @covers    \local_mcp4ccs\local\data_fields
+ * @covers    \local_mcp4ccs\local\activity_groups
  */
 final class data_write_test extends mcp_testcase {
     /** @var \stdClass */
@@ -169,5 +171,120 @@ final class data_write_test extends mcp_testcase {
         );
         $this->assertSame(0, $DB->count_records('data'));
         $this->assertSame(0, $DB->count_records('data_fields'));
+    }
+
+    public function test_data_add_entry(): void {
+        global $DB;
+        $cmid = $this->create_database()['cmid'];
+        $values = ['Firma' => 'Lumetra', 'opis' => 'Nowy CFO', 'Obrót' => 12.5, 'Strona' => 'https://lumetra.example',
+            'Data' => '2026-12-18', 'Branża' => 'IT', 'Etap' => 'Aktywny', 'Kanały' => ['Telefon', 'Spotkanie'],
+            'Role' => 'CFO'];
+        $args = ['cmid' => $cmid, 'values' => $values];
+        $pending = $this->call($this->teacher, 'mcp4ccs_data_add_entry', $args, 'write');
+        $preview = $pending['preview'];
+        $this->assertSame('Konta', $preview['database']['name']);
+        $this->assertNull($preview['group']);
+        $this->assertFalse($preview['needs_approval']);
+        $this->assertSame(
+            ['Firma', 'Opis', 'Obrót', 'Strona', 'Data', 'Branża', 'Etap', 'Kanały', 'Role'],
+            array_column($preview['values'], 'field')
+        );
+        $this->assertSame(0, $DB->count_records('data_records'));
+
+        [, $result] = $this->write($this->teacher, 'mcp4ccs_data_add_entry', $args);
+        $this->assertTrue($result['approved']);
+        $read = $this->call($this->teacher, 'mcp4ccs_data_read', ['cmid' => $cmid, 'recordid' => $result['recordid']]);
+        $this->assertSame('Lumetra', $read['entry']['fields']->Firma);
+        $this->assertStringContainsString('Nowy CFO', $read['entry']['fields']->Opis);
+        $this->assertStringContainsString('Spotkanie', $read['entry']['fields']->Kanały);
+
+        $contents = $DB->get_records_sql_menu('SELECT f.name, c.content FROM {data_content} c
+            JOIN {data_fields} f ON f.id = c.fieldid WHERE c.recordid = ?', [$result['recordid']]);
+        $this->assertSame('IT', $contents['Branża']);
+        $this->assertSame('Telefon##Spotkanie', $contents['Kanały']);
+        $this->assertSame('CFO', $contents['Role']);
+        $this->assertSame(12.5, (float)$contents['Obrót']);
+        $this->assertSame('2026-12-18', date('Y-m-d', (int)$contents['Data']));
+        $this->assertSame('https://lumetra.example', $contents['Strona']);
+        $this->assertSame((string)FORMAT_HTML, (string)$DB->get_field_sql('SELECT c.content1 FROM {data_content} c
+            JOIN {data_fields} f ON f.id = c.fieldid WHERE c.recordid = ? AND f.name = ?', [$result['recordid'], 'Opis']));
+    }
+
+    public function test_data_add_entry_refusals(): void {
+        global $DB;
+        $cmid = $this->create_database()['cmid'];
+        $cases = [
+            'Firma' => ['Opis' => 'Bez firmy'],
+            'Obrót' => ['Firma' => 'A', 'Obrót' => 'dużo'],
+            'Strona' => ['Firma' => 'A', 'Strona' => 'lumetra'],
+            'Data' => ['Firma' => 'A', 'Data' => '2026-02-30'],
+            'Branża' => ['Firma' => 'A', 'Branża' => 'Handel'],
+            'Kanały' => ['Firma' => 'A', 'Kanały' => ['Telefon', 'Fax']],
+            'Kolor' => ['Firma' => 'A', 'Kolor' => 'zielony'],
+        ];
+        foreach ($cases as $field => $values) {
+            $message = $this->failure(
+                'invalid_params',
+                $this->teacher,
+                'mcp4ccs_data_add_entry',
+                ['cmid' => $cmid, 'values' => $values]
+            );
+            $this->assertStringContainsString($field, $message);
+        }
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $this->course->id]);
+        $this->assert_call_fails(
+            'invalid_params',
+            $this->teacher,
+            'mcp4ccs_data_add_entry',
+            ['cmid' => (int)$page->cmid, 'values' => ['Firma' => 'A']],
+            'write'
+        );
+        $this->assertSame(0, $DB->count_records('data_records'));
+    }
+
+    public function test_data_add_entry_approval(): void {
+        global $DB;
+        $cmid = $this->create_database(['approval' => true])['cmid'];
+        $args = ['cmid' => $cmid, 'values' => ['Firma' => 'Lumetra']];
+        [$preview, $result] = $this->write($this->teacher, 'mcp4ccs_data_add_entry', $args);
+        $this->assertFalse($preview['needs_approval']);
+        $this->assertTrue($result['approved']);
+
+        // A trainer who may not approve: the entry waits, as when added in the browser.
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('mod/data:approve', CAP_PROHIBIT, $roleid, \context_course::instance($this->course->id)->id);
+        [$preview, $result] = $this->write($this->teacher, 'mcp4ccs_data_add_entry', $args);
+        $this->assertTrue($preview['needs_approval']);
+        $this->assertFalse($result['approved']);
+        $this->assertSame('0', (string)$DB->get_field('data_records', 'approved', ['id' => $result['recordid']]));
+    }
+
+    public function test_data_add_entry_groups(): void {
+        global $DB;
+        $generator = $this->getDataGenerator();
+        $data = $generator->create_module('data', ['course' => $this->course->id, 'groupmode' => SEPARATEGROUPS]);
+        $generator->get_plugin_generator('mod_data')->create_field((object)['name' => 'Firma', 'type' => 'text'], $data);
+        $alfa = $generator->create_group(['courseid' => $this->course->id, 'name' => 'Alfa']);
+        $beta = $generator->create_group(['courseid' => $this->course->id, 'name' => 'Beta']);
+        $teacher = (int)$generator->create_and_enrol($this->course, 'teacher')->id;
+        $generator->create_group_member(['groupid' => $alfa->id, 'userid' => $teacher]);
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('moodle/site:accessallgroups', CAP_PROHIBIT, $roleid, \context_course::instance($this->course->id)->id);
+
+        $args = ['cmid' => (int)$data->cmid, 'values' => ['Firma' => 'Alfa sp. z o.o.']];
+        [$preview, $result] = $this->write($teacher, 'mcp4ccs_data_add_entry', $args);
+        $this->assertSame('Alfa', $preview['group']);
+        $this->assertSame((int)$alfa->id, (int)$DB->get_field('data_records', 'groupid', ['id' => $result['recordid']]));
+        [$preview] = $this->write($teacher, 'mcp4ccs_data_add_entry', $args + ['groupid' => (int)$alfa->id]);
+        $this->assertSame('Alfa', $preview['group']);
+
+        $this->assert_call_fails(
+            'permission_denied',
+            $teacher,
+            'mcp4ccs_data_add_entry',
+            $args + ['groupid' => (int)$beta->id],
+            'write'
+        );
+        $this->assertSame(0, $DB->count_records('data_records', ['groupid' => $beta->id]));
     }
 }
