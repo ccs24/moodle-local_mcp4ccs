@@ -24,6 +24,7 @@
 
 namespace local_mcp4ccs\mcp;
 
+use local_mcp4ccs\local\tool_health;
 use local_mcp4ccs\mcp\tool\course_completion_set;
 use local_mcp4ccs\mcp\tool\course_create;
 use local_mcp4ccs\mcp\tool\course_outline;
@@ -52,51 +53,93 @@ use local_mcp\extension\write_provider_interface;
 
 /**
  * Registers the MCP tools of this plugin. WRITE tools extend write_tool.
+ *
+ * Each tool is built on its own: a tool that fails to build is left out and the others stay available. The failure is
+ * reported by mcp4ccs_whoami (tools_health); local_mcp would otherwise drop every tool of the provider.
  */
 final class provider implements read_provider_interface, write_provider_interface {
+    /** @var string[] READ tool classes. */
+    public const READ_TOOLS = [
+        whoami::class,
+        course_outline::class,
+        file_list::class,
+        file_read::class,
+        recording_read::class,
+        h5p_read::class,
+        data_list::class,
+        data_read::class,
+        glossary_read::class,
+        wiki_list::class,
+        wiki_read::class,
+        user_find::class,
+        grading_queue::class,
+    ];
+
+    /** @var string[] WRITE tool classes. supervideo_create only when mod_supervideo is installed. */
+    public const WRITE_TOOLS = [
+        course_create::class,
+        rubric_create::class,
+        rubric_grade::class,
+        folder_create::class,
+        course_completion_set::class,
+        data_create::class,
+        data_add_entry::class,
+        wiki_create::class,
+        wiki_save_page::class,
+        supervideo_create::class,
+    ];
+
+    /** @var array|null Tool classes replaced by a test: ['read' => [...], 'write' => [...]]. */
+    private static ?array $testclasses = null;
+
     /**
      * Read tools exposed to local_mcp.
      *
      * @return \local_mcp\read\tool_interface[]
      */
     public function get_read_tools(): array {
-        return [
-            new whoami(),
-            new course_outline(),
-            new file_list(),
-            new file_read(),
-            new recording_read(),
-            new h5p_read(),
-            new data_list(),
-            new data_read(),
-            new glossary_read(),
-            new wiki_list(),
-            new wiki_read(),
-            new user_find(),
-            new grading_queue(),
-        ];
+        return array_values(array_filter(array_map([tool_health::class, 'build'], self::read_classes())));
     }
 
     /**
-     * WRITE tools exposed to local_mcp.
+     * Write tools exposed to local_mcp.
      *
      * @return \local_mcp\write\tool_interface[]
      */
     public function get_write_tools(): array {
-        $tools = [
-            new course_create(),
-            new rubric_create(),
-            new rubric_grade(),
-            new folder_create(),
-            new course_completion_set(),
-            new data_create(),
-            new data_add_entry(),
-            new wiki_create(),
-            new wiki_save_page(),
-        ];
-        if (supervideo_create::available()) {
-            $tools[] = new supervideo_create();
+        return array_values(array_filter(array_map([tool_health::class, 'build'], self::write_classes())));
+    }
+
+    /**
+     * READ tool classes.
+     *
+     * @return string[]
+     */
+    public static function read_classes(): array {
+        return self::$testclasses['read'] ?? self::READ_TOOLS;
+    }
+
+    /**
+     * WRITE tool classes expected on this site.
+     *
+     * @return string[]
+     */
+    public static function write_classes(): array {
+        $classes = self::$testclasses['write'] ?? self::WRITE_TOOLS;
+        return array_values(array_filter($classes, fn($class) => $class !== supervideo_create::class
+            || tool_health::guard(fn() => supervideo_create::available())));
+    }
+
+    /**
+     * Replace the tool classes in a test; null restores them.
+     *
+     * @param array|null $classes ['read' => [...], 'write' => [...]].
+     * @return void
+     */
+    public static function set_tool_classes_for_testing(?array $classes): void {
+        if (!defined('PHPUNIT_TEST') || !PHPUNIT_TEST) {
+            throw new \coding_exception('Only for tests.');
         }
-        return $tools;
+        self::$testclasses = $classes;
     }
 }
