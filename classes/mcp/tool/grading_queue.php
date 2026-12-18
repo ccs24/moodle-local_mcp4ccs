@@ -26,12 +26,13 @@ namespace local_mcp4ccs\mcp\tool;
 
 use context;
 use core_user;
+use local_mcp4ccs\local\assign_grading;
+use local_mcp4ccs\local\content_access;
+use local_mcp4ccs\local\course_ref;
+use local_mcp4ccs\local\preview_labels;
 use local_mcp\exception\api_exception;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
-use local_mcp4ccs\local\assign_grading;
-use local_mcp4ccs\local\content_access;
-use local_mcp4ccs\local\preview_labels;
 
 /**
  * Submissions waiting for grading in all assignments of a course that the caller grades.
@@ -70,7 +71,8 @@ final class grading_queue extends base_tool {
         return 'Use to see what waits for grading in a course: every assignment the user grades, with its grading method '
             . '(simple, rubric, ...), marking workflow and the submissions that need grading (userid, name, submission '
             . 'time, workflow state), oldest first. Respects separate groups like the grading page. Pass '
-            . 'submission_timemodified as expected_timemodified to mcp4ccs_rubric_grade. Paginated by assignments.';
+            . 'submission_timemodified as expected_timemodified to mcp4ccs_rubric_grade. Paginated by assignments. '
+            . course_ref::HINT;
     }
 
     /**
@@ -79,12 +81,11 @@ final class grading_queue extends base_tool {
      * @return array
      */
     public function get_input_schema(): array {
-        return $this->object_schema([
-            'courseid' => ['type' => 'integer', 'minimum' => 1],
+        return $this->object_schema(course_ref::properties() + [
             'offset' => ['type' => 'integer', 'minimum' => 0],
             'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200,
                 'description' => 'Assignments, default ' . self::DEFAULT_LIMIT . '.'],
-        ], ['courseid']);
+        ]);
     }
 
     /**
@@ -103,7 +104,7 @@ final class grading_queue extends base_tool {
      * @return context
      */
     public function resolve_context(array $arguments): context {
-        return $this->course_context((int)$arguments['courseid']);
+        return course_ref::context($arguments);
     }
 
     /**
@@ -115,7 +116,7 @@ final class grading_queue extends base_tool {
      */
     public function execute(array $arguments, authenticated_identity $identity): array {
         $userid = (int)$identity->userid;
-        $course = get_course((int)$arguments['courseid']);
+        $course = course_ref::course($arguments);
         content_access::require_course($course, $userid);
         $assignments = [];
         foreach (get_fast_modinfo($course, $userid)->get_instances_of('assign') as $cm) {
@@ -181,4 +182,5 @@ final class grading_queue extends base_tool {
             'oldest' => $submissions ? $submissions[0]['submission_timemodified'] : null,
         ];
     }
+
 }

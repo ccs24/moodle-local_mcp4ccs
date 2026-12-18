@@ -27,10 +27,12 @@ namespace local_mcp4ccs\mcp\tool;
 use cm_info;
 use context;
 use course_modinfo;
+use local_mcp4ccs\local\content_access;
+use local_mcp4ccs\local\course_ref;
+use local_mcp4ccs\local\preview_labels;
+use local_mcp4ccs\local\text;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
-use local_mcp4ccs\local\text;
-use local_mcp4ccs\local\content_access;
 use section_info;
 use stdClass;
 
@@ -88,7 +90,8 @@ final class course_outline extends base_tool {
         return 'Use first to understand a course: returns its sections with summaries and the activities the user '
             . 'can access (name, type, cmid, description as text, label text). Activities that are still locked '
             . 'appear with available=false and the unlock condition. Where an activity has readable content, '
-            . 'read_with names the tool to call with its cmid. Paginated by sections (offset, limit).';
+            . 'read_with names the tool to call with its cmid. Paginated by sections (offset, limit). '
+            . course_ref::HINT;
     }
 
     /**
@@ -97,12 +100,11 @@ final class course_outline extends base_tool {
      * @return array
      */
     public function get_input_schema(): array {
-        return $this->object_schema([
-            'courseid' => ['type' => 'integer', 'minimum' => 1],
+        return $this->object_schema(course_ref::properties() + [
             'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Index of the first section, default 0.'],
             'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200,
                 'description' => 'Number of sections, default ' . self::DEFAULT_LIMIT . '.'],
-        ], ['courseid']);
+        ]);
     }
 
     /**
@@ -121,7 +123,7 @@ final class course_outline extends base_tool {
      * @return context
      */
     public function resolve_context(array $arguments): context {
-        return $this->course_context((int)$arguments['courseid']);
+        return course_ref::context($arguments);
     }
 
     /**
@@ -133,7 +135,7 @@ final class course_outline extends base_tool {
      */
     public function execute(array $arguments, authenticated_identity $identity): array {
         $userid = (int)$identity->userid;
-        $course = get_course((int)$arguments['courseid']);
+        $course = course_ref::course($arguments);
         content_access::require_course($course, $userid);
         $modinfo = get_fast_modinfo($course, $userid);
         $intros = $this->load_intros($modinfo);
@@ -150,6 +152,7 @@ final class course_outline extends base_tool {
         }
         $next = $offset + $limit;
         return [
+            'course' => preview_labels::course($course),
             'courseid' => (int)$course->id,
             'name' => format_string($course->fullname, true, ['context' => \context_course::instance($course->id)]),
             'url' => (new \moodle_url('/course/view.php', ['id' => $course->id]))->out(false),

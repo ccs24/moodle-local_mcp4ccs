@@ -28,10 +28,11 @@ use context;
 use context_course;
 use core_text;
 use core_user\fields;
+use local_mcp4ccs\local\course_ref;
+use local_mcp4ccs\local\preview_labels;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
 use local_mcp\security\untrusted_content;
-use local_mcp4ccs\local\preview_labels;
 use stdClass;
 
 /**
@@ -71,7 +72,7 @@ final class user_find extends base_tool {
         return 'Use before enrol_user to get the userid of a person. The query must be the complete e-mail address or '
             . 'the complete username; names and fragments find nobody, so ask the user for the exact address. '
             . 'Returns whether the person is already enrolled in the course and with which roles, and the roles '
-            . 'the user may give in this course (roleid for enrol_user).';
+            . 'the user may give in this course (roleid for enrol_user). ' . course_ref::HINT;
     }
 
     /**
@@ -80,10 +81,9 @@ final class user_find extends base_tool {
      * @return array
      */
     public function get_input_schema(): array {
-        return $this->object_schema([
-            'courseid' => ['type' => 'integer', 'minimum' => 1],
+        return $this->object_schema(course_ref::properties() + [
             'query' => ['type' => 'string', 'description' => 'Complete e-mail address or username.'],
-        ], ['courseid', 'query']);
+        ], ['query']);
     }
 
     /**
@@ -102,7 +102,7 @@ final class user_find extends base_tool {
      * @return context
      */
     public function resolve_context(array $arguments): context {
-        return $this->course_context((int)$arguments['courseid']);
+        return course_ref::context($arguments);
     }
 
     /**
@@ -113,13 +113,14 @@ final class user_find extends base_tool {
      * @return array
      */
     public function execute(array $arguments, authenticated_identity $identity): array {
-        $context = $this->course_context((int)$arguments['courseid']);
+        $context = course_ref::context($arguments);
         $query = trim($arguments['query']);
         $identityfields = fields::get_identity_fields($context);
         $users = core_text::strlen($query) < self::MIN_LENGTH ? [] : $this->find($query, $context);
         $roles = get_assignable_roles($context, ROLENAME_ALIAS, false, (int)$identity->userid);
         return [
-            'courseid' => (int)$arguments['courseid'],
+            'course' => preview_labels::course(get_course($context->instanceid)),
+            'courseid' => (int)$context->instanceid,
             'users' => array_map(fn($user) => $this->user($user, $context, $identityfields), array_values($users)),
             'assignable_roles' => array_map(
                 fn($id, $name) => ['id' => (int)$id, 'name' => $name],
