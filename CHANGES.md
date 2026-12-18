@@ -1,5 +1,18 @@
 # Changes
 
+## 0.9.0 (2026121803)
+
+- New `mcp4ccs_scorm_read`: SCORM structure from the parsed imsmanifest.xml (organizations and SCOs in order)
+  and the text of the HTML files of the package, without scripts and styles, paginated. External and AICC
+  packages return the description and the source only. JavaScript data of authoring tools is not read.
+- New `mcp4ccs_lesson_read`: a whole Lesson in one call, pages in navigation order with text, answers,
+  responses, scores, correct answers and jumps named by page title.
+- `mcp4ccs_h5p_read` keeps only text for a person: fields are chosen by the semantics.json of each library
+  (packaged or deployed); select, boolean, number and UI strings are dropped. Without semantics a list of
+  technical keys is skipped. With `include_answers`, correct answers are marked `[correct]`.
+- `mcp4ccs_course_outline` points SCORM and Lesson activities to the new tools.
+- Headings keep their letter case in text returned by mcp4ccs tools.
+
 ## 0.8.0 (2026121802)
 
 - `mcp4ccs_whoami` returns `tools_health` to trainers: the mcp4ccs tools expected on this site, how many

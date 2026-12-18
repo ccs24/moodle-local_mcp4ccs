@@ -55,6 +55,8 @@ Wspólne zasady:
 | `mcp4ccs_glossary_read` | `cmid`, `search`, `offset`, `limit` | Zatwierdzone wpisy słownika: pojęcie, aliasy, definicja |
 | `mcp4ccs_wiki_list` / `mcp4ccs_wiki_read` | `cmid` / `cmid`, `pageid`, `include_html` | Strony wiki z respektowaniem trybu grupowego i indywidualnego; `wiki_read` zwraca też wersję strony, z `include_html` źródło HTML |
 | `mcp4ccs_recording_read` | `cmid`, `track` (opcjonalnie), `offset`, `limit` | Tytuł, intro, znaczniki (jeśli są) i transkrypcja nagrania jako `[mm:ss] tekst` |
+| `mcp4ccs_scorm_read` | `cmid`, kurs (opcjonalnie, sprawdzany), `offset`, `limit` | Nazwa, opis, typ, struktura z `imsmanifest.xml` (organizacje i SCO w kolejności, poziom), tekst plików HTML paczki bez skryptów i stylów; przy `external`/`aiccurl` tylko opis i źródło |
+| `mcp4ccs_lesson_read` | `cmid`, kurs (opcjonalnie, sprawdzany), `offset`, `limit` (strony) | Strony lekcji w kolejności nawigacji: tytuł, typ, tekst; odpowiedzi i przyciski z odpowiedzią zwrotną, punktami, poprawnością i przejściem podanym tytułem strony |
  
 | `mcp4ccs_user_find` | `courseid`, `query` | Osoba do zapisu na kurs: tylko dokładny e-mail lub nazwa użytkownika, do 5 wyników. Pola tożsamości według ustawień serwisu, stan zapisu, role w kursie oraz role, które wywołujący może nadać. Uprawnienie `enrol/manual:enrol` |
 | `mcp4ccs_course_create` (zapis) | `categoryid`, `fullname`, `shortname`, `summary`, `format`, `startdate` (RRRR-MM-DD) | Nowy kurs z ustawieniami domyślnymi serwisu i autor zapisany z rolą `creatornewroleid`. Uprawnienie `moodle/course:create` w kategorii |
@@ -105,6 +107,18 @@ Wspólne zasady:
 - **Wiki, strony**: jak edytor wiki i `mod_wiki_external::new_page()`/`edit_page()`: `wiki_create_page()` (pusta wersja 0), `wiki_save_page()` (wersje 1, 2, …), `wiki_delete_locks()` tylko dla własnych blokad. Format stron `html`; strony w innym formacie nie są edytowane. Podwiki: współpraca bez grup → wspólne; grupy → podwiki grupy; tryb indywidualny → tylko własne (`userid` innej osoby → odmowa, także dla roli z `mod/wiki:managewiki`). Brakujące podwiki powstaje przy zapisie (`wiki_add_subwiki()`), jak w Moodle.
 - **Wiki, wersje i blokady**: edycja wymaga `expected_version` równej bieżącej wersji, inaczej `page_changed` (409). Aktywna blokada innej osoby (`wiki_locks.lockedat` w przyszłości) → `page_locked` (409) z imieniem i nazwiskiem oraz czasem; cudzych blokad narzędzie nie usuwa.
 - **Wiki bez treści strony startowej**: brak stron i podwiki; Moodle tworzy stronę startową (`firstpagetitle`), gdy ktoś z prawem `mod/wiki:createpage` pierwszy otworzy wiki.
+
+### 4.0.4 SCORM, lekcja i H5P (M15)
+
+- **Wspólne dla nowych narzędzi odczytu** (`classes/local/activity_reader.php`): aktywność po `cmid`, kurs (`courseid` albo `shortname`) opcjonalnie i sprawdzany. Nieistniejąca aktywność, aktywność w innym kursie i niedostępna dają ten sam błąd `permission_denied`; inny typ aktywności (już po sprawdzeniu dostępu) daje `invalid_params`. Oznaczenie treści niezaufanej dodaje `local_mcp` do każdego wyniku odczytu (`content_warning`).
+- **SCORM, struktura**: z `scorm_scoes`, czyli z `imsmanifest.xml` sparsowanego przez Moodle przy wgraniu (tytuł, kolejność `sortorder`, rodzic). Poziom liczony z rodzica, rodzaj `organization`/`sco`/`asset`/`item`.
+- **SCORM, tekst**: pliki obszaru `mod_scorm/content` (paczka rozpakowana przez Moodle; typy `local` i `localsync`). Najpierw pliki startowe SCO w kolejności struktury (nagłówek z tytułem SCO), potem pozostałe HTML według ścieżki. Z każdego pliku: tytuł i tekst `<body>` bez `script`, `style`, `noscript`, `template`, `svg` i komentarzy, przez `clean_text()` i `text::from_html()`; powtórzone teksty pomijane. Limity: 300 plików HTML, 2 MB na plik, 20 MB na wywołanie; tekst stronicowany (domyślnie 30 000 znaków).
+- **SCORM, czego nie czytamy**: pliki JS (Articulate Storyline i Rise, iSpring trzymają tam treść w formatach własnych, często zakodowaną), multimedia i inne pliki binarne. Wynik podaje ich liczbę, rozpoznane narzędzie autorskie, a gdy HTML ma mało tekstu przy plikach JS, `content_note`. `external` i `aiccurl`: status `external`, źródło (`reference`), opis i struktura, bez treści.
+- **SCORM, bez cache**: tekst powstaje przy wywołaniu (typowa paczka: kilkadziesiąt plików HTML), bez tabeli `local_mcp4ccs_extract`; limity bajtów ograniczają czas.
+- **Lekcja**: `lesson::load_all_pages()`, kolejność po `prevpageid`/`nextpageid` (strony spoza łańcucha na końcu). Pola surowe (`properties()`), bo `lesson_page::get_contents()` wymaga `$PAGE->cm`. Poprawność odpowiedzi jak w `lesson_page::check_answer()`: przy własnej punktacji `score > 0`, inaczej `lesson::jumpto_is_correct()`. Przejścia specjalne po angielsku (`next page`, `end of lesson`, …), pozostałe tytułem strony. Limity: 15 000 znaków strony, 2 000 odpowiedzi, 60 000 na wywołanie (pierwsza strona zawsze), domyślnie 30 stron.
+- **H5P, czysty tekst**: pola według `semantics.json` biblioteki (z paczki, katalog `Biblioteka-x.y/`; inaczej z tabeli `h5p_libraries`, ta sama wersja główna, najwyższa podrzędna). Zostają typy `text` i `html`; pomijane: `select`, `boolean`, `number`, media, pola `common` (napisy interfejsu), widżety `colorSelector` i `none` oraz grupy ustawień (`behaviour`, `l10n`, `a11y`, `override` …). Zagnieżdżone typy treści (`library`) czytane według własnej semantyki; grupa z jednym polem bywa zapisana bez poziomu grupy (H5P), co jest obsłużone. Bez semantyki: lista kluczy `SKIP` + `FALLBACK_SKIP` oraz klucze kończące się na `Label`/`Button`.
+- **H5P, poprawne odpowiedzi**: z `include_answers` odpowiedź z `correct: true` dostaje przedrostek `[correct] `, a pierwsza odpowiedź `H5P.SingleChoiceSet` (tam pierwsza jest poprawna) też. Słowa kluczowe slajdów `H5P.CoursePresentation` (`keywords`) to tytuły, więc filtr odpowiedzi ich nie usuwa.
+- **`course_outline`**: `read_with` dla `scorm` → `mcp4ccs_scorm_read`, dla `lesson` → `mcp4ccs_lesson_read` (zamiast `lesson_get_navigation` z wymogiem `mod/lesson:edit`), dla `h5pactivity` → `mcp4ccs_h5p_read` jak dotąd.
 
 ### 4.1 Pliki — wyciąganie tekstu
  
@@ -250,6 +264,7 @@ Skill to instrukcja po stronie klienta (np. „zbuduj moduł kursu CCS”). Ta s
 | Nagranie Vimeo/YouTube | `mcp4ccs_supervideo_create` |
 | Baza danych i wpisy | `mcp4ccs_data_create`, `mcp4ccs_data_add_entry` |
 | Wiki i strony | `mcp4ccs_wiki_create`, `mcp4ccs_wiki_save_page` (najpierw `mcp4ccs_wiki_read` z `include_html`) |
+| Odczyt lekcji, SCORM, H5P | `mcp4ccs_lesson_read` (cała lekcja jednym wywołaniem; `lesson_get_page` z `local_mcp` tylko dla pojedynczej strony), `mcp4ccs_scorm_read`, `mcp4ccs_h5p_read`; narzędzie wskazuje `read_with` w `mcp4ccs_course_outline` |
 | Warunki ukończenia kursu | `mcp4ccs_course_completion_set` |
 | Zadanie, strona, etykieta, quiz, forum, sekcja | `assign_create_activity`, `page_create_activity`, `label_create_activity`, narzędzia quizu i forum, `create_section` z `local_mcp` |
 | Ukończenie aktywności, ograniczenia, grupy | `set_activity_completion`, `set_activity_restrictions`, narzędzia grup z `local_mcp` |
@@ -316,7 +331,7 @@ Krok 2 używa `cmid` z wyniku kroku 1. Krok 4 podaje wszystkie aktywności wymag
 - **`rubric_grade`, odmowy (M11)** — ocena zablokowana w dzienniku albo stan przepływu `readyforrelease`/`released` → `grade_locked` (najpierw zmień stan w Moodle); inna wersja pracy → `submission_changed` (409); niejednoznaczna wartość (id jednego poziomu = punkty innego) → `invalid_params` z prośbą o id. `workflowstate` sprawdzany względem stanów dozwolonych wywołującemu (`get_marking_workflow_states_for_current_user()`). Brak `feedback` zostawia obecny komentarz.
 - **`grading_queue`, grupy (M11)** — bez sesji przeglądarki nie ma „wybranej grupy”, więc prowadzący bez `accessallgroups` widzi prace ze wszystkich swoich grup naraz. Do 100 prac na zadanie (`submissions_truncated`). Capability narzędzia: `local/mcp4ccs:read`; zadania filtrowane po `mod/assign:grade`.
 - **Wyszukanie osoby (M10)** — tylko dokładne dopasowanie, bez listowania użytkowników serwisu. Wynik zawiera też role możliwe do nadania, bo `enrol_user` wymaga `roleid`, a żadne narzędzie widoczne dla trenera go nie podaje.
-- **`course_outline`, quiz i lekcja (M10)** — podpowiedzi `get_quiz` i `lesson_get_navigation`. Przy lekcji tylko dla osób z `mod/lesson:edit`, bo tego wymaga narzędzie; prowadzący bez prawa edycji dostałby odmowę.
+- **`course_outline`, quiz i lekcja (M10)** — podpowiedzi `get_quiz` i `lesson_get_navigation`. Przy lekcji tylko dla osób z `mod/lesson:edit`, bo tego wymaga narzędzie; prowadzący bez prawa edycji dostałby odmowę. Od M15 lekcja wskazuje `mcp4ccs_lesson_read`, bez tego wymogu.
 - **`whoami`, `client_hint` (M10)** — klienci MCP zapamiętują listę narzędzi, dlatego odpowiedź przypomina o jej odświeżeniu, w języku użytkownika.
 - **Nowa konstrukcja ukrywania (decyzja właściciela, 2026-12-18, M12)** — lista domyślna działa zawsze; `hiddentools_extra` dodaje, `hiddentools_shown` odsłania. Migracja w `db/upgrade.php` (2026121800) porównuje zapisane `hiddentools` z listą domyślną 0.4.0 (`DEFAULTS_040`): nadmiar → dodatkowe, brak → wyjątki; potem usuwa stare ustawienie. Nazwy dodane do listy domyślnej później (`create_course`, `bulk_create_courses`) nie trafiają do wyjątków. Ponowne uruchomienie niczego nie zmienia.
 - **Grupy w kolejce (M12)** — każda praca ma `groups`: nazwy grup uczestnika widocznych dla oceniającego (grupy oddzielne bez `accessallgroups`: tylko własne grupy oceniającego; inaczej wszystkie grupy kursu z grupowania aktywności).
@@ -332,6 +347,11 @@ Krok 2 używa `cmid` z wyniku kroku 1. Krok 4 podaje wszystkie aktywności wymag
 - **Decyzje właściciela po M13 (2026-12-18)** — wpisy trenera w Bazie od razu zatwierdzone, jak w przeglądarce; wiki w kursie z grupami: najpierw wiki bez treści, potem strona dla każdej grupy; pola plikowe, edycja i usuwanie wpisów, cudze podwiki i inne formaty wiki odłożone do zgłoszenia potrzeby; `version` i `include_html` w `wiki_read` zaakceptowane.
 - **Kontrola zdrowia (M14)** — wariant z mcp4ccs, bo `local_mcp` nie zapisuje ani nie udostępnia wyniku rejestracji (tylko `error_log`). Dostawca buduje narzędzia pojedynczo, żeby jeden błąd nie usuwał wszystkich (jak w M12).
 - **`workflow_sequence` widoczne (decyzja właściciela, 2026-12-18, M14)** — oficjalny sposób `local_mcp` na zmiany wieloetapowe; nie trafia na listę ukrytych.
+
+- **`mcp4ccs_lesson_read` zamiast `local_mcp` (M15)** — `lesson_get_navigation` daje tytuły i przejścia liczbowe bez treści, `lesson_get_page` jedną stronę; cała lekcja to 1 + N wywołań, a przejścia trzeba tłumaczyć ręcznie. Oba wymagają `mod/lesson:edit`.
+- **Lekcja z odpowiedziami (M15, odstępstwo od M4)** — M4 zakładał strony treści bez odpowiedzi. Od 2026-12-17 narzędzia są tylko dla trenerów (sekcja 5), a skill sprawdzający lekcję potrzebuje odpowiedzi i przejść, więc są zwracane z poprawnością.
+- **SCORM bez cache ekstrakcji (M15)** — tekst z HTML jest szybki; cache plików (`local_mcp4ccs_extract`) jest kluczowany po `contenthash` jednego pliku, a paczka to wiele plików.
+- **Wielkość liter nagłówków (M15)** — `text::from_html()` zamienia `h1`–`h6` na akapity, bo `html_to_text()` pisał nagłówki wielkimi literami. Dotyczy wszystkich narzędzi odczytu mcp4ccs.
 
 ## Decyzje odłożone
 
@@ -349,3 +369,9 @@ Krok 2 używa `cmid` z wyniku kroku 1. Krok 4 podaje wszystkie aktywności wymag
   - **D.** Oficjalny punkt rozszerzeń w `local_mcp`.
 
   Wybrane D: zgłoszenie do autora `local_mcp` (punkt rozszerzeń dla zbiorczego potwierdzenia z pełnymi kontrolami każdego kroku i możliwość dopisania instrukcji serwera). Do tego czasu skille korzystają z `workflow_sequence` (sekcja 11). Narzędzi `mcp4ccs_assign_create` i `mcp4ccs_activity_completion_set` nie dodajemy.
+
+- **Tworzenie SCORM (zbadane w M15, decyzja Grzegorza)** — narzędzie MCP nie przyjmie paczki ZIP (Base64 do kilku MB, paczki mają zwykle kilkadziesiąt MB). Warianty:
+  - **paczka z pliku już w Moodle** (folder kursu, pliki prywatne trenera): narzędzie kopiuje plik do obszaru roboczego i tworzy SCORM przez `add_moduleinfo()` (`packagefile`), Moodle sam rozpakowuje i sprawdza paczkę (`scorm_parse`). Ryzyka: pliki prywatne są poza kontekstem kursu (trzeba sprawdzić właściciela), paczka z folderu pozostaje widoczna dla uczestników, walidacja paczki może trwać przy dużych plikach; błędna paczka daje błąd dopiero przy parsowaniu.
+  - **typ `external`** (adres `imsmanifest.xml`): Moodle pobiera manifest przez sieć (`scorm_parse` z `download_file_content`), treść zostaje na obcym serwerze. Ryzyka: wymaga `scorm/allowtypeexternal` (domyślnie wyłączone), SSRF i dostępność obcego serwera, brak kontroli nad treścią, śledzenie postępów zależy od CORS/same-origin.
+  - Rekomendacja: wariant z pliku w Moodle, tylko z folderu lub zasobu tego samego kursu; `external` pominąć.
+- **DeepEngage (inwentaryzacja M15, decyzja Grzegorza)** — `mod_deepengage` 0.1.1 przypomina e-mailem o nieukończonych aktywnościach sekcji; nie ma treści do czytania przez AI (szablony e-maili są globalne, zarządza nimi administrator). Propozycja zakresu narzędzia zapisu w raporcie M15.
