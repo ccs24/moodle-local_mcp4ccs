@@ -30,6 +30,7 @@ use core_user;
 use local_mcp\read\tool\base_tool;
 use local_mcp\security\authenticated_identity;
 use local_mcp4ccs\local\preview_labels;
+use local_mcp4ccs\local\tool_health;
 use local_mcp4ccs\local\trainer_access;
 use stdClass;
 
@@ -82,7 +83,8 @@ final class whoami extends base_tool {
             . 'enrolled in with their roles and groups. Work only in courses with is_trainer_here=true. has_read=true '
             . 'with is_trainer_here=false means that the enrolment is suspended or has expired. '
             . 'course_categories lists where the user can create courses with mcp4ccs_course_create. '
-            . 'Tell the user client_hint when a tool seems to be missing. '
+            . 'Tell the user client_hint when a tool seems to be missing. For trainers, tools_health tells whether all '
+            . 'mcp4ccs tools are registered on the server (status ok); otherwise report the missing tools to the user. '
             . 'Always describes the connected account; another user cannot be requested. Courses are paginated (offset, limit).';
     }
 
@@ -139,6 +141,8 @@ final class whoami extends base_tool {
         $offset = (int)($arguments['offset'] ?? 0);
         $limit = (int)($arguments['limit'] ?? self::DEFAULT_LIMIT);
         $next = $offset + $limit;
+        // Only trainers see the server state of the tools.
+        $health = $trainer ? ['tools_health' => tool_health::check()] : [];
         return [
             'wwwroot' => $CFG->wwwroot,
             'userid' => $userid,
@@ -158,7 +162,7 @@ final class whoami extends base_tool {
             'total' => count($courses),
             'offset' => $offset,
             'next_offset' => $next < count($courses) ? $next : null,
-        ];
+        ] + $health;
     }
 
     /**
