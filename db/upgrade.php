@@ -59,5 +59,12 @@ function xmldb_local_mcp4ccs_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121701, 'local', 'mcp4ccs');
     }
 
+    if ($oldversion < 2026121800) {
+        // The default list of hidden tools now always applies; the saved list becomes additions and exceptions.
+        \local_mcp4ccs\local\hidden_tools::migrate();
+
+        upgrade_plugin_savepoint(true, 2026121800, 'local', 'mcp4ccs');
+    }
+
     return true;
 }

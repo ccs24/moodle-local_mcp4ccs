@@ -52,12 +52,26 @@ if ($hassiteconfig) {
     ));
 
     $settings->add(new admin_setting_configtextarea(
-        'local_mcp4ccs/hiddentools',
-        new lang_string('hiddentools', 'local_mcp4ccs'),
-        new lang_string('hiddentools_desc', 'local_mcp4ccs'),
-        \local_mcp4ccs\local\hidden_tools::default_setting(),
+        'local_mcp4ccs/hiddentools_extra',
+        new lang_string('hiddentools_extra', 'local_mcp4ccs'),
+        new lang_string(
+            'hiddentools_extra_desc',
+            'local_mcp4ccs',
+            implode(', ', \local_mcp4ccs\local\hidden_tools::DEFAULTS)
+        ),
+        '',
         PARAM_RAW_TRIMMED,
         60,
-        15
+        8
+    ));
+
+    $settings->add(new admin_setting_configtextarea(
+        'local_mcp4ccs/hiddentools_shown',
+        new lang_string('hiddentools_shown', 'local_mcp4ccs'),
+        new lang_string('hiddentools_shown_desc', 'local_mcp4ccs'),
+        '',
+        PARAM_RAW_TRIMMED,
+        60,
+        8
     ));
 }
