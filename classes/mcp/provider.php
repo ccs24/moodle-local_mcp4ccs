@@ -24,6 +24,7 @@
 
 namespace local_mcp4ccs\mcp;
 
+use local_mcp4ccs\mcp\tool\course_completion_set;
 use local_mcp4ccs\mcp\tool\course_create;
 use local_mcp4ccs\mcp\tool\course_outline;
 use local_mcp4ccs\mcp\tool\data_list;
@@ -83,6 +84,7 @@ final class provider implements read_provider_interface, write_provider_interfac
             new rubric_create(),
             new rubric_grade(),
             new folder_create(),
+            new course_completion_set(),
         ];
         if (supervideo_create::available()) {
             $tools[] = new supervideo_create();

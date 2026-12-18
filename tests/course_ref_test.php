@@ -57,12 +57,21 @@ final class course_ref_test extends mcp_testcase {
      * @return array<string, array{0: string, 1: array}> name => [side, arguments]
      */
     private function tools(): array {
+        $cmid = (int)$this->getDataGenerator()->create_module('page', ['course' => $this->course->id,
+            'completion' => COMPLETION_TRACKING_MANUAL])->cmid;
         $tools = [
             'mcp4ccs_course_outline' => ['read', []],
             'mcp4ccs_file_list' => ['read', []],
             'mcp4ccs_grading_queue' => ['read', []],
             'mcp4ccs_user_find' => ['read', ['query' => 'nobody@example.com']],
+            'mcp4ccs_folder_create' => ['write', ['section' => 0, 'name' => 'F',
+                'files' => [['filename' => 'a.txt', 'file_base64' => base64_encode('a')]]]],
+            'mcp4ccs_course_completion_set' => ['write', ['activities' => [$cmid]]],
         ];
+        if (mcp\tool\supervideo_create::available()) {
+            $tools['mcp4ccs_supervideo_create'] = ['write', ['section' => 0, 'name' => 'V',
+                'videourl' => 'https://vimeo.com/76979871']];
+        }
         return $tools;
     }
 
