@@ -209,4 +209,69 @@ final class h5p_read_test extends mcp_testcase {
         $forum = $this->getDataGenerator()->create_module('forum', ['course' => $this->course->id]);
         $this->assert_call_fails('invalid_params', $this->student, 'mcp4ccs_h5p_read', ['cmid' => (int)$forum->cmid]);
     }
+
+    public function test_semantics_keep_only_text_for_a_person(): void {
+        $this->setAdminUser();
+        $activity = $this->getDataGenerator()->create_module('h5pactivity', ['course' => $this->course->id,
+            'packagefilepath' => 'h5p/tests/fixtures/multiple-choice-2-6.h5p']);
+        $teacher = (int)$this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher')->id;
+        $filtered = $this->call($teacher, 'mcp4ccs_h5p_read', ['cmid' => (int)$activity->cmid])['text'];
+        $full = $this->call($teacher, 'mcp4ccs_h5p_read', ['cmid' => (int)$activity->cmid, 'include_answers' => true])['text'];
+        foreach ([$filtered, $full] as $text) {
+            $this->assertStringContainsString('Correct one', $text);
+            $this->assertStringContainsString('Wrong one', $text);
+            foreach (['Check', 'Retry', 'Show solution', 'You got', 'auto'] as $leak) {
+                $this->assertStringNotContainsString($leak, $text);
+            }
+        }
+        $this->assertStringNotContainsString('[correct]', $filtered);
+        $this->assertStringContainsString("[correct] Correct one\nWrong one", $full);
+    }
+
+    public function test_presentation_without_technical_keys(): void {
+        $content = ['presentation' => ['slides' => [
+            ['elements' => [
+                ['x' => 1, 'goToSlideType' => 'specified', 'goToSlide' => 2, 'buttonSize' => 'big',
+                    'action' => ['library' => 'H5P.AdvancedText 1.1', 'params' => ['text' => '<h2>Proces CCS</h2>']]],
+                ['action' => ['library' => 'H5P.MultiChoice 1.16', 'params' => ['question' => '<p>Kto decyduje?</p>',
+                    'answers' => [['text' => 'Sponsor', 'correct' => true], ['text' => 'Asystent', 'correct' => false]],
+                    'behaviour' => ['type' => 'auto'], 'UI' => ['checkAnswerButton' => 'Sprawdź']]]],
+                ['action' => ['library' => 'H5P.GoToSlide 1.3', 'params' => ['title' => 'Dalej', 'goToSlideType' => 'next']]],
+            ], 'keywords' => [['main' => 'Wstęp']]],
+        ]], 'l10n' => ['slide' => 'Slajd'], 'override' => ['activeSurface' => false]];
+        $semantics = [
+            'H5P.CoursePresentation 1.26' => [['name' => 'presentation', 'type' => 'group', 'fields' => [
+                ['name' => 'slides', 'type' => 'list', 'field' => ['name' => 'slide', 'type' => 'group', 'fields' => [
+                    ['name' => 'elements', 'type' => 'list', 'field' => ['name' => 'element', 'type' => 'group', 'fields' => [
+                        ['name' => 'x', 'type' => 'number'],
+                        ['name' => 'action', 'type' => 'library'],
+                        ['name' => 'goToSlideType', 'type' => 'select'],
+                        ['name' => 'buttonSize', 'type' => 'select'],
+                    ]]],
+                    ['name' => 'keywords', 'type' => 'list', 'field' => ['name' => 'keyword', 'type' => 'group',
+                        'fields' => [['name' => 'main', 'type' => 'text']]]],
+                ]]],
+            ]], ['name' => 'l10n', 'type' => 'group', 'common' => true, 'fields' => [['name' => 'slide', 'type' => 'text']]]],
+            'H5P.AdvancedText 1.1' => [['name' => 'text', 'type' => 'text', 'widget' => 'html']],
+            'H5P.GoToSlide 1.3' => [['name' => 'title', 'type' => 'text'], ['name' => 'goToSlideType', 'type' => 'select']],
+            'H5P.MultiChoice 1.16' => [['name' => 'question', 'type' => 'text'], ['name' => 'answers', 'type' => 'list',
+                'field' => ['name' => 'answer', 'type' => 'group', 'fields' => [['name' => 'text', 'type' => 'text'],
+                ['name' => 'correct', 'type' => 'boolean']]]], ['name' => 'behaviour', 'type' => 'group',
+                'fields' => [['name' => 'type', 'type' => 'select']]], ['name' => 'UI', 'type' => 'group', 'common' => true,
+                'fields' => [['name' => 'checkAnswerButton', 'type' => 'text']]]],
+        ];
+        $loader = fn(string $library) => $semantics[$library] ?? null;
+        $expected = "[Slide 1]\nProces CCS\nKto decyduje?\nSponsor\nAsystent\nDalej\nWstęp";
+        $this->assertSame($expected, extractor::text($content, 'H5P.CoursePresentation 1.26', true, $loader));
+        $this->assertSame(
+            str_replace('Sponsor', '[correct] Sponsor', $expected),
+            extractor::text($content, 'H5P.CoursePresentation 1.26', false, $loader)
+        );
+        // Without semantics the list of keys gives the same text.
+        $fallback = extractor::text($content, 'H5P.CoursePresentation', true);
+        $this->assertSame($expected, $fallback);
+        foreach (['specified', 'big', 'next', 'auto', 'Sprawdź', 'Slajd'] as $leak) {
+            $this->assertStringNotContainsString($leak, $fallback);
+        }
+    }
 }
