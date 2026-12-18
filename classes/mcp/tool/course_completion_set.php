@@ -39,8 +39,17 @@ use stdClass;
  * Sets the activities a participant must complete to complete the course, as the course completion page does.
  */
 final class course_completion_set extends write_tool {
-    /** @var array<string, int> Aggregation names. */
-    private const AGGREGATION = ['all' => COMPLETION_AGGREGATION_ALL, 'any' => COMPLETION_AGGREGATION_ANY];
+    /**
+     * Aggregation methods by name. A method, not a class constant: completionlib.php is not loaded in every request,
+     * and PHP evaluates class constants when the class is first instantiated.
+     *
+     * @return array<string, int>
+     */
+    private static function aggregations(): array {
+        global $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
+        return ['all' => COMPLETION_AGGREGATION_ALL, 'any' => COMPLETION_AGGREGATION_ANY];
+    }
 
     /**
      * Tool name.
@@ -155,7 +164,7 @@ final class course_completion_set extends write_tool {
         (new completion_criteria_activity())->update_config($data);
         $aggregation = new completion_aggregation(['course' => (int)$course->id,
             'criteriatype' => COMPLETION_CRITERIA_TYPE_ACTIVITY]);
-        $aggregation->setMethod(self::AGGREGATION[$arguments['aggregation'] ?? 'all']);
+        $aggregation->setMethod(self::aggregations()[$arguments['aggregation'] ?? 'all']);
         $aggregation->save();
         \core\event\course_completion_updated::create(['courseid' => $course->id,
             'context' => \context_course::instance($course->id)])->trigger();
@@ -219,7 +228,7 @@ final class course_completion_set extends write_tool {
             $activities[] = $cm ? preview_labels::activity($cm) : ['cmid' => (int)$criterion->moduleinstance, 'name' => null];
         }
         $method = (int)$completion->get_aggregation_method(COMPLETION_CRITERIA_TYPE_ACTIVITY);
-        return ['activities' => $activities, 'aggregation' => array_search($method, self::AGGREGATION, true) ?: 'all'];
+        return ['activities' => $activities, 'aggregation' => array_search($method, self::aggregations(), true) ?: 'all'];
     }
 
     /**

@@ -113,6 +113,8 @@ final class supervideo_create extends activity_create_tool {
      * @return array
      */
     protected function check(array $arguments, stdClass $course, context $context): array {
+        global $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
         [$source, $id, $private] = self::source($arguments['videourl']);
         $percent = $arguments['completion_percent'] ?? null;
         if ($percent !== null && !(new completion_info($course))->is_enabled()) {
@@ -136,6 +138,8 @@ final class supervideo_create extends activity_create_tool {
      * @return void
      */
     protected function configure(stdClass $info, array $arguments, authenticated_identity $identity): void {
+        global $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
         [$source] = self::source($arguments['videourl']);
         $config = get_config('supervideo');
         $info->origem = $source;
