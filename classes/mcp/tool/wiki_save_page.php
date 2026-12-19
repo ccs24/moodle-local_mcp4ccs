@@ -62,7 +62,8 @@ final class wiki_save_page extends write_tool {
      */
     public function get_description(): string {
         return 'Use to add a page to a Wiki activity or to save a new version of a page. content is the whole new page '
-            . 'in HTML. If no page has this title, it is created. If it exists, its content is replaced and the old '
+            . 'in HTML, or in Markdown with content_format markdown (links to other wiki pages as [[Title]]). If no page '
+            . 'has this title, it is created. If it exists, its content is replaced and the old '
             . 'content stays in the page history: first read the page with mcp4ccs_wiki_read and pass its version as '
             . 'expected_version; to add text, send the old content with the addition. groupid: group of the page when '
             . 'the wiki uses groups. In individual wikis only your own wiki is written.';
@@ -77,7 +78,10 @@ final class wiki_save_page extends write_tool {
         return $this->object_schema([
             'cmid' => ['type' => 'integer', 'minimum' => 1],
             'title' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255],
-            'content' => ['type' => 'string', 'minLength' => 1, 'description' => 'Whole page, HTML.'],
+            'content' => ['type' => 'string', 'minLength' => 1,
+                'description' => 'Whole page, in HTML or, with content_format markdown, in Markdown.'],
+            'content_format' => ['type' => 'string', 'enum' => ['html', 'markdown'],
+                'description' => 'Format of content: html (default) or markdown. The page is stored as HTML.'],
             'groupid' => ['type' => 'integer', 'minimum' => 0],
             'userid' => ['type' => 'integer', 'minimum' => 1,
                 'description' => 'Owner of an individual wiki. Only your own id is accepted.'],
@@ -130,7 +134,9 @@ final class wiki_save_page extends write_tool {
             'subwiki' => $target['label'],
             'title' => $target['title'],
             'current_version' => $target['version'] ? (int)$target['version']->version : null,
-            'new_content_start' => wiki_write::excerpt($target['html']),
+            'content_format' => $target['markdown'] === null ? 'html' : 'markdown',
+            'new_content_start' => $target['markdown'] === null ? wiki_write::excerpt($target['html'])
+                : shorten_text(trim($target['markdown']), 300),
             'characters_before' => $target['version'] ? wiki_write::length((string)$target['version']->content) : 0,
             'characters_after' => wiki_write::length($target['html']),
         ];
@@ -185,7 +191,8 @@ final class wiki_save_page extends write_tool {
             $userid
         );
         $title = wiki_write::title($arguments['title'], 'title');
-        $html = wiki_write::html($arguments['content'], 'content');
+        $markdown = ($arguments['content_format'] ?? 'html') === 'markdown' ? (string)$arguments['content'] : null;
+        $html = wiki_write::html($markdown === null ? $arguments['content'] : wiki_write::markdown_html($markdown), 'content');
         $page = $subwiki->id > 0 ? wiki_get_page_by_title($subwiki->id, $title) : false;
         $expected = isset($arguments['expected_version']) ? (int)$arguments['expected_version'] : null;
         $version = null;
@@ -215,6 +222,6 @@ final class wiki_save_page extends write_tool {
             }
         }
         return ['cm' => $cm, 'subwiki' => $subwiki, 'label' => $label, 'title' => $page ? $page->title : $title,
-            'html' => $html, 'page' => $page ?: null, 'version' => $version];
+            'html' => $html, 'markdown' => $markdown, 'page' => $page ?: null, 'version' => $version];
     }
 }

@@ -35,6 +35,18 @@ use local_mcp4ccs\local\wiki_pages;
  * Pages of a Wiki the user can view, per subwiki (group or individual).
  */
 final class wiki_list extends base_tool {
+    /** @var int Default pages per response. */
+    public const DEFAULT_LIMIT = 100;
+
+    /** @var int Maximum pages per response. */
+    public const MAX_LIMIT = 200;
+
+    /** @var string How to use a wiki as a knowledge base; also in the description of mcp4ccs_wiki_search. */
+    public const METHOD = 'A wiki used as a knowledge base has one page per concept or step, titled with its name, '
+        . 'opening with a 1-2 sentence summary and linking related pages as [[Title]]. Read this list or search with '
+        . 'mcp4ccs_wiki_search first, then read only the pages you need with mcp4ccs_wiki_read (up to 10 at once, in '
+        . 'Markdown). Do not read the whole wiki.';
+
     /**
      * Tool name.
      *
@@ -59,8 +71,11 @@ final class wiki_list extends base_tool {
      * @return string
      */
     public function get_description(): string {
-        return 'Use to see which pages a Wiki activity has: returns the subwikis the user can view (per group, or the '
-            . 'user\'s own in an individual wiki) with page titles and pageid for mcp4ccs_wiki_read.';
+        return 'Use first to see what a Wiki activity contains, before reading pages: returns the table of contents of '
+            . 'the subwikis the user can view (per group, or the user\'s own in an individual wiki). Each page has its '
+            . 'pageid, title, a summary (its first paragraph, up to 300 characters), the titles of the wiki pages it '
+            . 'links to, its length in characters and the time of its last change. ' . self::METHOD . ' Pages are '
+            . 'paginated: offset, limit (default 100), next_offset. groupid limits the list to the subwiki of one group.';
     }
 
     /**
@@ -69,7 +84,14 @@ final class wiki_list extends base_tool {
      * @return array
      */
     public function get_input_schema(): array {
-        return $this->object_schema(['cmid' => ['type' => 'integer', 'minimum' => 1]], ['cmid']);
+        return $this->object_schema([
+            'cmid' => ['type' => 'integer', 'minimum' => 1],
+            'groupid' => ['type' => 'integer', 'minimum' => 0,
+                'description' => 'Only the subwiki of this group (0: the subwiki for all participants).'],
+            'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Number of pages to skip.'],
+            'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_LIMIT,
+                'description' => 'Pages per response, default ' . self::DEFAULT_LIMIT . '.'],
+        ], ['cmid']);
     }
 
     /**
@@ -102,12 +124,60 @@ final class wiki_list extends base_tool {
         $userid = (int)$identity->userid;
         $cm = content_access::require_cm((int)$arguments['cmid'], $userid);
         $wiki = wiki_pages::wiki($cm);
+        $groupid = isset($arguments['groupid']) ? (int)$arguments['groupid'] : null;
+        $subwikis = wiki_pages::visible_subwikis($cm, $wiki, $userid, $groupid);
+        $all = wiki_pages::flatten($subwikis);
+        $offset = min((int)($arguments['offset'] ?? 0), count($all));
+        $limit = (int)($arguments['limit'] ?? self::DEFAULT_LIMIT);
+        $slice = array_slice($all, $offset, $limit);
+        $versions = wiki_pages::versions(array_column($slice, 'pageid'));
+        $titles = array_column($all, 'rawtitle', 'pageid');
+        $known = [];
+        foreach ($all as $page) {
+            $known[$page['subwikiid']][wiki_pages::fold($page['rawtitle'])] = $page['title'];
+        }
+        $entries = [];
+        foreach ($slice as $page) {
+            $text = wiki_pages::markdown($versions[$page['pageid']] ?? null, $titles);
+            [$summary, $truncated] = wiki_pages::summary($text);
+            $links = [];
+            $missing = [];
+            foreach (wiki_pages::link_titles($text) as $title) {
+                $found = $known[$page['subwikiid']][wiki_pages::fold($title)] ?? null;
+                if ($found === null) {
+                    $missing[] = $title;
+                } else if ($found !== $page['title']) {
+                    $links[] = $found;
+                }
+            }
+            $entries[$page['subwikiid']][] = [
+                'pageid' => $page['pageid'],
+                'title' => $page['title'],
+                'firstpage' => $page['firstpage'],
+                'summary' => $summary,
+                'summary_truncated' => $truncated,
+                'links' => $links,
+                'missing_links' => $missing,
+                'length' => \core_text::strlen($text),
+                'timemodified' => $page['timemodified'],
+            ];
+        }
+        $out = [];
+        foreach ($subwikis as $subwiki) {
+            $out[] = ['subwikiid' => $subwiki['subwikiid'], 'groupid' => $subwiki['groupid'], 'group' => $subwiki['group'],
+                'owner' => $subwiki['owner'], 'page_count' => count($subwiki['pages']),
+                'pages' => $entries[$subwiki['subwikiid']] ?? []];
+        }
+        $next = $offset + count($slice);
         return [
             'cmid' => (int)$cm->id,
             'name' => content_access::name($cm),
             'url' => content_access::url($cm),
             'mode' => $wiki->wikimode,
-            'subwikis' => wiki_pages::subwikis($cm, $wiki, $userid),
+            'total_pages' => count($all),
+            'offset' => $offset,
+            'next_offset' => $next < count($all) ? $next : null,
+            'subwikis' => $out,
         ];
     }
 }

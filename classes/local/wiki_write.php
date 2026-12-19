@@ -177,6 +177,17 @@ final class wiki_write {
     }
 
     /**
+     * HTML of Markdown content, by markdown_to_html(). Wiki links [[Title]] are plain text for Markdown and stay in
+     * the HTML, where the wiki turns them into page links as when typed in the editor.
+     *
+     * @param string $markdown Markdown.
+     * @return string
+     */
+    public static function markdown_html(string $markdown): string {
+        return trim((string)markdown_to_html(str_replace("\r\n", "\n", $markdown)));
+    }
+
+    /**
      * Start of a content for the preview.
      *
      * @param string $html Content.

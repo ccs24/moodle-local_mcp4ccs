@@ -70,7 +70,7 @@ final class wiki_tools_test extends mcp_testcase {
 
         $read = $this->call($student, 'mcp4ccs_wiki_read', ['cmid' => (int)$wiki->cmid, 'pageid' => (int)$first->id]);
         $this->assertSame('Start', $read['title']);
-        $this->assertStringContainsString('Strona startowa zespołu', $read['text']);
+        $this->assertStringContainsString('Strona **startowa** zespołu', $read['text']);
 
         $analiza = $list['subwikis'][0]['pages'][0]['pageid'];
         $page = $this->call($student, 'mcp4ccs_wiki_read', ['cmid' => (int)$wiki->cmid, 'pageid' => $analiza, 'limit' => 1000]);

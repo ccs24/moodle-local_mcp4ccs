@@ -52,6 +52,7 @@ use local_mcp4ccs\mcp\tool\wiki_create;
 use local_mcp4ccs\mcp\tool\wiki_list;
 use local_mcp4ccs\mcp\tool\wiki_read;
 use local_mcp4ccs\mcp\tool\wiki_save_page;
+use local_mcp4ccs\mcp\tool\wiki_search;
 use local_mcp\extension\read_provider_interface;
 use local_mcp\extension\write_provider_interface;
 
@@ -77,6 +78,7 @@ final class provider implements read_provider_interface, write_provider_interfac
         glossary_read::class,
         wiki_list::class,
         wiki_read::class,
+        wiki_search::class,
         user_find::class,
         grading_queue::class,
         deepengage_templates::class,

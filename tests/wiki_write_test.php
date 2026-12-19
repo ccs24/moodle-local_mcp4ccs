@@ -100,11 +100,17 @@ final class wiki_write_test extends mcp_testcase {
 
         $list = $this->call($this->teacher, 'mcp4ccs_wiki_list', ['cmid' => $result['cmid']]);
         $pages = $list['subwikis'][0]['pages'];
-        $this->assertSame([['pageid' => $result['pageid'], 'title' => 'Zasady', 'firstpage' => true]], $pages);
+        $this->assertSame([[$result['pageid'], 'Zasady', true, 'Pracujemy z triggerami.']], array_map(
+            fn(array $p) => [$p['pageid'], $p['title'], $p['firstpage'], $p['summary']],
+            $pages
+        ));
         $read = $this->call($this->teacher, 'mcp4ccs_wiki_read', ['cmid' => $result['cmid'], 'pageid' => $result['pageid'],
             'include_html' => true]);
         $this->assertStringContainsString('Pracujemy z triggerami.', $read['text']);
-        $this->assertSame([1, 'html', '<p>Pracujemy z triggerami.</p>'], [$read['version'], $read['format'], $read['html']]);
+        $this->assertSame(
+            [1, 'markdown', 'html', '<p>Pracujemy z triggerami.</p>'],
+            [$read['version'], $read['format'], $read['source_format'], $read['html']]
+        );
     }
 
     public function test_wiki_create_individual_and_without_page(): void {

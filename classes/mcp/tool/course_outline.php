@@ -63,6 +63,12 @@ final class course_outline extends base_tool {
         'deepengage' => 'E-mail reminders, no content to read.',
     ];
 
+    /** @var array<string, string> Module name => hint added to read_with. */
+    public const READ_HINTS = [
+        'wiki' => 'Table of contents with page summaries; to find pages on a topic use mcp4ccs_wiki_search with the '
+            . 'same cmid, then read chosen pages with mcp4ccs_wiki_read.',
+    ];
+
     /** @var array<string, string> Module name => capability its read tool needs beyond viewing the activity. */
     private const READ_TOOL_CAPABILITIES = [];
 
@@ -259,6 +265,9 @@ final class course_outline extends base_tool {
                 && ($capability === null || has_capability($capability, $cm->context, $userid))
         ) {
             $item['read_with'] = ['tool' => $tool, 'arguments' => ['cmid' => (int)$cm->id]];
+            if (isset(self::READ_HINTS[$cm->modname])) {
+                $item['read_with']['hint'] = self::READ_HINTS[$cm->modname];
+            }
         } else if (isset(self::NO_CONTENT[$cm->modname])) {
             $item['content_note'] = self::NO_CONTENT[$cm->modname];
         }
