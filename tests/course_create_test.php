@@ -245,4 +245,90 @@ final class course_create_test extends mcp_testcase {
             preview_labels::activity($cm)
         );
     }
+
+    /**
+     * Install a minimal Polish language pack for the test, removed in tearDown().
+     *
+     * @return void
+     */
+    private function install_pl(): void {
+        global $CFG;
+        make_writable_directory("$CFG->langotherroot/pl");
+        file_put_contents(
+            "$CFG->langotherroot/pl/langconfig.php",
+            "<?php\n\$string['thislanguage'] = 'Polski';\n\$string['thislanguageint'] = 'Polish';\n"
+        );
+        get_string_manager()->reset_caches(true);
+    }
+
+    protected function tearDown(): void {
+        global $CFG;
+        if (file_exists("$CFG->langotherroot/pl/langconfig.php")) {
+            unlink("$CFG->langotherroot/pl/langconfig.php");
+            rmdir("$CFG->langotherroot/pl");
+            get_string_manager()->reset_caches(true);
+        }
+        parent::tearDown();
+    }
+
+    public function test_language_is_forced_to_polish_by_default(): void {
+        global $DB;
+        $this->install_pl();
+        $pending = $this->call($this->creator, 'mcp4ccs_course_create', $this->args(), 'write');
+        $this->assertSame('Polski (pl)', $pending['preview']['lang']);
+        $this->assertArrayNotHasKey('lang_note', $pending['preview']);
+        [, $result] = $this->write($this->creator, 'mcp4ccs_course_create', $this->args());
+        $this->assertSame('pl', $DB->get_field('course', 'lang', ['id' => $result['courseid']]));
+        $this->assertSame('Polski (pl)', $result['lang']);
+
+        [$preview, $result] = $this->write(
+            $this->creator,
+            'mcp4ccs_course_create',
+            $this->args(['shortname' => 'SDP-EN', 'lang' => 'en'])
+        );
+        $this->assertSame('English (en)', $preview['lang']);
+        $this->assertSame('en', $DB->get_field('course', 'lang', ['id' => $result['courseid']]));
+        [$preview, $result] = $this->write(
+            $this->creator,
+            'mcp4ccs_course_create',
+            $this->args(['shortname' => 'SDP-0', 'lang' => ''])
+        );
+        $this->assertSame('not forced', $preview['lang']);
+        $this->assertSame('', $DB->get_field('course', 'lang', ['id' => $result['courseid']]));
+    }
+
+    public function test_language_refusals_and_missing_pack(): void {
+        global $DB;
+        try {
+            $this->call($this->creator, 'mcp4ccs_course_create', $this->args(['lang' => 'xx']), 'write');
+            $this->fail('Expected invalid_params');
+        } catch (api_exception $e) {
+            $this->assertSame('invalid_params', $e->machinecode);
+            $this->assertSame('lang', $e->details['path']);
+            $this->assertStringContainsString('Available: en', $e->get_public_message());
+        }
+
+        // Without the pl pack the course is created without a forced language, with a note.
+        $pending = $this->call($this->creator, 'mcp4ccs_course_create', $this->args(), 'write');
+        $this->assertSame('not forced', $pending['preview']['lang']);
+        $this->assertStringContainsString('not installed', $pending['preview']['lang_note']);
+        [, $result] = $this->write($this->creator, 'mcp4ccs_course_create', $this->args());
+        $this->assertSame('', $DB->get_field('course', 'lang', ['id' => $result['courseid']]));
+        $this->assertStringContainsString('not installed', $result['lang_note']);
+
+        // A creator who will not be allowed to force the language gets no forced language, and an error when asking.
+        $this->install_pl();
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('moodle/course:setforcedlanguage', CAP_PROHIBIT, $roleid, \context_system::instance()->id, true);
+        $pending = $this->call($this->creator, 'mcp4ccs_course_create', $this->args(['shortname' => 'SDP-2']), 'write');
+        $this->assertSame('not forced', $pending['preview']['lang']);
+        $this->assertStringContainsString('cannot force', $pending['preview']['lang_note']);
+        $this->assert_call_fails(
+            'permission_denied',
+            $this->creator,
+            'mcp4ccs_course_create',
+            $this->args(['shortname' => 'SDP-2', 'lang' => 'pl']),
+            'write'
+        );
+    }
 }

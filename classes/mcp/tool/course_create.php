@@ -44,6 +44,12 @@ final class course_create extends write_tool {
     /** @var string Permission to create courses in the category. */
     private const CAPABILITY = 'moodle/course:create';
 
+    /** @var string Forced course language when the caller gives none and the language pack is installed. */
+    public const DEFAULT_LANG = 'pl';
+
+    /** @var string|null Why the default language was not forced, for the preview and the result. */
+    private ?string $langnote = null;
+
     /** @var int Characters of the summary shown in the preview. */
     private const SUMMARY_EXCERPT = 300;
 
@@ -78,7 +84,8 @@ final class course_create extends write_tool {
         return 'Use this tool, not create_course, to create a course: it enrols the author as a teacher, so that the '
             . 'author can go on building it. create_course leaves the author without access to the new course. '
             . 'mcp4ccs_whoami lists the categories where the user can create courses. Other settings are taken from '
-            . 'the site defaults. Returns courseid and the course URL.';
+            . 'the site defaults. The course language is forced to ' . self::DEFAULT_LANG . ' unless lang says otherwise. '
+            . 'Returns courseid and the course URL.';
     }
 
     /**
@@ -96,6 +103,9 @@ final class course_create extends write_tool {
             'format' => ['type' => 'string', 'description' => 'Course format, e.g. topics or weeks. Default: site setting.'],
             'startdate' => ['type' => 'string', 'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2}$',
                 'description' => 'YYYY-MM-DD in the time zone of the user. Default: tomorrow, as in Moodle.'],
+            'lang' => ['type' => 'string', 'maxLength' => 30,
+                'description' => 'Forced language of the course, an installed language pack such as pl or en. Default: '
+                    . self::DEFAULT_LANG . ' when installed. Empty string: no forced language.'],
         ], ['categoryid', 'fullname', 'shortname']);
     }
 
@@ -154,9 +164,10 @@ final class course_create extends write_tool {
             'format' => get_string('pluginname', 'format_' . $data->format),
             'startdate' => userdate($data->startdate, '%Y-%m-%d', 99, false),
             'visible' => (bool)$data->visible,
+            'lang' => self::lang_label((string)($data->lang ?? '')),
             'author' => preview_labels::user($userid),
             'author_role' => $enrol ? preview_labels::role((int)$CFG->creatornewroleid) : null,
-        ];
+        ] + ($this->langnote === null ? [] : ['lang_note' => $this->langnote]);
     }
 
     /**
@@ -187,7 +198,11 @@ final class course_create extends write_tool {
             'course' => preview_labels::course($course),
             'author_enrolled' => is_enrolled($context, $userid, '', true),
             'author_roles' => array_values($roles),
+            'lang' => self::lang_label((string)$course->lang),
         ];
+        if ($this->langnote !== null) {
+            $result['lang_note'] = $this->langnote;
+        }
         if (!(new trainer_access())->in_course((int)$course->id, $userid)) {
             $result['warning'] = 'The course was created, but the author has no access to it through MCP. '
                 . 'An administrator must enrol the author as a teacher. Do not create the course again.';
@@ -248,11 +263,70 @@ final class course_create extends write_tool {
         if ($DB->record_exists('course', ['shortname' => $data->shortname])) {
             throw self::invalid('shortname', 'This short name is already used by another course. Choose a different one.');
         }
+        $data->lang = $this->lang($arguments, (string)($data->lang ?? ''), context_coursecat::instance($data->category));
         $formats = get_sorted_course_formats(true);
         if (!in_array($data->format, $formats, true)) {
             throw self::invalid('format', 'Unknown course format. Available: ' . implode(', ', $formats) . '.');
         }
         return $data;
+    }
+
+    /**
+     * Forced language: the given one, or DEFAULT_LANG when installed and allowed; else the site default with a note.
+     *
+     * @param array $arguments Arguments.
+     * @param string $sitedefault Site default (moodlecourse lang).
+     * @param context $category Category of the new course.
+     * @return string Language code, '' for none.
+     * @throws api_exception
+     */
+    private function lang(array $arguments, string $sitedefault, context $category): string {
+        $this->langnote = null;
+        $installed = get_string_manager()->get_list_of_translations();
+        // As the course form: the creator may force a language if they will hold the permission in the new course.
+        $allowed = guess_if_creator_will_have_course_capability('moodle/course:setforcedlanguage', $category);
+        if (array_key_exists('lang', $arguments)) {
+            $lang = trim((string)$arguments['lang']);
+            if ($lang === '') {
+                return '';
+            }
+            if (!isset($installed[$lang])) {
+                throw self::invalid('lang', 'This language pack is not installed. Available: '
+                    . implode(', ', array_keys($installed)) . '.');
+            }
+            if (!$allowed) {
+                throw new api_exception('permission_denied', 403, '', [], 'You cannot force the language of the '
+                    . 'course. Omit lang or give an empty string.');
+            }
+            return $lang;
+        }
+        if (!isset($installed[self::DEFAULT_LANG])) {
+            $this->langnote = 'The ' . self::DEFAULT_LANG . ' language pack is not installed: the course language is '
+                . 'not forced to it.';
+            return $sitedefault;
+        }
+        if (!$allowed) {
+            $this->langnote = 'You cannot force the course language: it is not forced to ' . self::DEFAULT_LANG . '.';
+            return $sitedefault;
+        }
+        return self::DEFAULT_LANG;
+    }
+
+    /**
+     * Language for previews and results.
+     *
+     * @param string $lang Code, '' for none.
+     * @return string
+     */
+    private static function lang_label(string $lang): string {
+        if ($lang === '') {
+            return 'not forced';
+        }
+        $manager = get_string_manager();
+        if (!$manager->translation_exists($lang)) {
+            return $lang;
+        }
+        return $manager->get_string('thislanguage', 'langconfig', null, $lang) . " ($lang)";
     }
 
     /**
