@@ -1,5 +1,23 @@
 # Changes
 
+## 0.12.0 (2026121900)
+
+- Wiki as a knowledge base. `mcp4ccs_wiki_list` returns a table of contents: for each page the summary (first
+  paragraph, up to 300 characters), the titles of the wiki pages it links to (and missing ones), its length
+  and last change; paginated (`offset`, `limit`, default 100 pages) and filtered by `groupid`.
+- New `mcp4ccs_wiki_search`: words in page titles and text, ignoring case and Polish diacritics; title hits
+  first, then the number of hits; a fragment of about 200 characters around the first hit. No index: up to
+  500 pages per call.
+- `mcp4ccs_wiki_read` reads up to 10 pages at once (`pages`: titles or pageids) and returns Markdown by
+  default (headings, lists, tables, bold, italic, links, wiki links as `[[Title]]`), at most 30 000
+  characters per call. `format: html` keeps the former output. The source format of a page is now
+  `source_format` (was `format` with `include_html`).
+- `mcp4ccs_wiki_save_page` accepts Markdown (`content_format: markdown`), stored as HTML through
+  `markdown_to_html()`; `[[Title]]` links keep working.
+- `mcp4ccs_course_outline` points wiki readers to the search (`read_with.hint`).
+- `mcp4ccs_course_create` forces the course language to `pl` by default when the pack is installed and the
+  creator may force a language; new `lang` parameter.
+
 ## 0.11.0 (2026121805)
 
 - New `mcp4ccs_deepengage_create`: adds DeepEngage (e-mail reminders) to a course section, always hidden,
